@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const DB_NAME = 'financas';
 const DAY = 86400000;
 
@@ -339,6 +339,7 @@ const ICON = {
   next:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg>',
   alerta:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"/><path d="M12 16h.01"/></svg>',
   ok:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5l10 -10"/></svg>',
+  mic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v5a3 3 0 0 1 -6 0z"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M8 21l8 0"/><path d="M12 17l0 4"/></svg>',
   relogio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 7v5l3 3"/></svg>'
 };
 
@@ -365,8 +366,9 @@ function linhaLanc(l, ctx){
   else if (l.tipo === 'receita') sinal = 1;
   else if (ctx !== 'tudo') { const oi = naCtx(c, ctx), di = naCtx(d, ctx); sinal = oi && !di ? -1 : !oi && di ? 1 : 0; }
   const titulo = l.descricao || (l.tipo === 'transferencia' ? 'Transferência' : k ? k.nome : 'Lançamento');
-  const sub = l.tipo === 'transferencia' ? `${c ? c.nome : '?'} → ${d ? d.nome : '?'}` :
-    [k ? k.nome : '', c ? c.nome : '', l.parcelas > 1 ? `${l.parcela}/${l.parcelas}` : ''].filter(Boolean).join(' · ');
+  const kn = k ? k.nome : 'Sem categoria', cn = c ? c.nome : '?';
+  const sub = (l.tipo === 'transferencia' ? `${cn} → ${d ? d.nome : '?'}` : l.tipo === 'receita' ? `${kn} → ${cn}` : `${cn} → ${kn}`)
+    + (l.parcelas > 1 ? ` · ${l.parcela}/${l.parcelas}` : '');
   const valor = (sinal < 0 ? '− ' : sinal > 0 ? '+ ' : '') + fmt(l.valor);
   return `<li><button class="it" type="button" data-act="${act(() => editarLanc(l.id))}">
     <span class="tx"><b>${esc(titulo)}</b><small>${esc(sub)}</small></span>
@@ -558,6 +560,8 @@ async function renderInicio(){
   const inv = cs.filter(c => c.tipo === 'investimento').reduce((a, c) => a + saldo(c), 0);
   const cart = cs.filter(c => c.tipo === 'cartao').reduce((a, c) => a + saldo(c), 0);
   let h = segCtx(ctx, mudarCtx) + await avisoBackup();
+  h += `<div class="acoestopo"><button class="btn primary" type="button" data-act="${act(abrirVoz)}">${ICON.mic} Falar um lançamento</button>
+    <button class="btn" type="button" data-act="${act(() => novoLanc({}))}">Digitar</button></div>`;
 
   if (!S.lancs.length) h += `<div class="dica"><b>Primeiros passos</b><br>1. Confira suas contas e os saldos de hoje em <a href="#" data-act="${act(() => abrir('sub', 'Contas', renderContas))}">Ajustes › Contas</a>.<br>2. Toque em + para lançar o que entrou e saiu.<br>3. Veja na aba Guardar quanto investir do que você ganha.</div>`;
 
@@ -565,6 +569,8 @@ async function renderInicio(){
     <div class="linha2"><span class="lbl">Investido</span><b class="num">${fmt(inv)}</b></div>
     ${cs.some(c => c.tipo === 'cartao') ? `<div class="linha2"><span class="lbl">Cartões (a pagar)</span><b class="num">${fmt(-cart)}</b></div>` : ''}</div>`;
 
+  const fluxoIni = cartaoFluxo(ctx, m, f, 'gFluxoIni');
+  h += fluxoIni.html;
   const sobra = renda(f) - f.despesas - f.saidas;
   h += `<div class="card"><h2>${cap(nomeMes(m))}</h2>
     <div class="linha2"><span class="lbl">${ctx === 'pessoal' ? 'Renda' : 'Receitas'}</span><b class="num pos">${fmt(ctx === 'pessoal' ? renda(f) : f.receitas)}</b></div>
@@ -621,6 +627,7 @@ async function renderInicio(){
   if (!ult.length) h += `<p class="vazio">Nada lançado ainda.</p>`;
   else h += `<button class="btn full" type="button" data-act="${act(() => irTab('extrato'))}">Ver extrato</button>`;
   $('inicio').innerHTML = h;
+  graficoFluxo($('gFluxoIni'), fluxoIni.od);
 }
 
 // ---------- tab: Extrato ----------
@@ -751,6 +758,8 @@ function renderRelatorios(){
     ${ctx === 'pessoal' ? `<div class="tile"><div class="rot">Sobrou da renda</div><div class="val">${r > 0 ? fmtPct(res / r * 100) : '–'}</div></div>` : ''}
     ${ctx === 'empresa' ? `<div class="tile"><div class="rot">Retiradas</div><div class="val">${fmt(f.saidas)}</div></div>` : ''}</div>`;
 
+  const fluxoRel = cartaoFluxo(ctx, m, f, 'gFluxoRel');
+  h += fluxoRel.html;
   // spending by category
   const porCat = [...f.porCat.entries()].map(([id, v]) => ({ id, v, nome:(CATS.get(id) || {}).nome || 'Sem categoria' })).sort((a, b) => b.v - a.v);
   const top = porCat.slice(0, 7), resto = porCat.slice(7).reduce((a, x) => a + x.v, 0);
@@ -779,10 +788,295 @@ function renderRelatorios(){
     ${meses.map((x, i) => `<tr><td>${cap(mesCurto(x))}</td><td>${fmt(pat[i])}</td></tr>`).join('')}</tbody></table></details></div>`;
   $('relatorios').innerHTML = h;
 
+  graficoFluxo($('gFluxoRel'), fluxoRel.od);
   if (porCat.length) graficoBarras($('gCat'), top.map(x => ({ rotulo:x.nome, v:x.v, valorTxt:fmt(x.v), linhas:[['var(--s1)', fmtPct(x.v / f.despesas * 100) + ' das despesas', fmt(x.v)]] })));
   graficoColunas($('gMeses'), meses.map(x => { const g = fs.get(x); return { rotulo:mesCurto(x), titulo:cap(nomeMes(x)), vals:[ctx === 'pessoal' ? renda(g) : g.receitas, g.despesas] }; }), series);
   graficoLinha($('gPat'), meses.map((x, i) => ({ rotulo:mesCurto(x), titulo:'Fim de ' + nomeMes(x), v:pat[i] })), { nome:'Patrimônio', eixo:fmtEixo, valor:v => fmtEixo(v) });
 }
+
+// ---------- voice: understand a spoken launch and fill the form ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const NUMS = { zero:0, um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10, onze:11, doze:12, treze:13,
+  quatorze:14, catorze:14, quinze:15, dezesseis:16, dezessete:17, dezoito:18, dezenove:19, vinte:20, trinta:30, quarenta:40, cinquenta:50, sessenta:60,
+  setenta:70, oitenta:80, noventa:90, cem:100, cento:100, duzentos:200, duzentas:200, trezentos:300, trezentas:300, quatrocentos:400, quatrocentas:400,
+  quinhentos:500, quinhentas:500, seiscentos:600, seiscentas:600, setecentos:700, setecentas:700, oitocentos:800, oitocentas:800, novecentos:900, novecentas:900 };
+const PAL_NUM = Object.keys(NUMS).sort((a, b) => b.length - a.length).join('|');
+const RX_EXTENSO = new RegExp(`\\b(?:${PAL_NUM}|mil)(?:\\s+(?:e\\s+)?(?:${PAL_NUM}|mil))*\\b`, 'g');
+function valorExtenso(s){
+  let total = 0, atual = 0;
+  for (const w of s.split(/\s+/)) { if (w === 'e') continue; if (w === 'mil') { total += (atual || 1) * 1000; atual = 0; } else atual += NUMS[w] || 0; }
+  return total + atual;
+}
+// category hints: words people say -> category id of the starting set (used only if that category still exists)
+const DICAS_CAT = [
+  [/\b(mercado|supermercado|feira|padaria|acougue|hortifruti|atacad)/, 'k-mercado'],
+  [/\b(uber|99|taxi|gasolina|combustivel|posto|estacionamento|pedagio|onibus|metro|oficina|ipva|seguro do carro)/, 'k-transporte'],
+  [/\b(restaurante|almoco|jantar|janta|lanche|ifood|pizza|cafe|bar|hamburguer|delivery|sushi)/, 'k-restaurantes'],
+  [/\b(farmacia|remedio|medico|exame|plano de saude|dentista|terapia|psicolog|academia)/, 'k-saude'],
+  [/\b(aluguel|condominio|iptu|financiamento da casa|prestacao da casa)/, 'k-moradia'],
+  [/\b(luz|agua|internet|energia|conta de gas|celular|telefone)/, 'k-casa'],
+  [/\b(netflix|spotify|assinatura|streaming|amazon prime|youtube|icloud|chatgpt|claude)/, 'k-assinaturas'],
+  [/\b(cinema|show|passeio|lazer|ingresso|festa|balada)/, 'k-lazer'],
+  [/\b(roupa|camisa|camiseta|calca|blusa|vestido|sapato|tenis|loja|shopping|amazon|mercado livre|shopee|celular novo|eletronico|fone)/, 'k-compras'],
+  [/\b(curso|livro|escola|faculdade|mensalidade|apostila|ingles)/, 'k-educacao'],
+  [/\b(viagem|hotel|passagem|aereo|airbnb|pousada)/, 'k-viagens'],
+  [/\b(presente)/, 'k-presentes'],
+  [/\b(imposto|das\b|simples|inss|iss\b|darf|irpj|csll)/, 'k-impostos'],
+  [/\b(funcionari|secretaria|contador|contabilidade|folha|prestador|freela)/, 'k-equipe'],
+  [/\b(material|materiais|insumo|fornecedor|estoque)/, 'k-materiais'],
+  [/\b(aluguel da sala|aluguel do consultorio|sala|consultorio)/, 'k-espaco'],
+  [/\b(marketing|anuncio|trafego|instagram|propaganda|social media)/, 'k-marketing'],
+  [/\b(sistema|software|prontuario|site|dominio)/, 'k-sistemas'],
+  [/\b(tarifa|taxa do banco|taxa bancaria|anuidade)/, 'k-tarifas'],
+  [/\b(salario|holerite|contracheque)/, 'k-salario'],
+  [/\b(rendimento|juros|dividendo|cdb|tesouro)/, 'k-rendimentos'],
+  [/\b(atendimento|consulta|cirurgia|procedimento|paciente|cliente|venda|faturamento|honorario|nota fiscal)/, 'k-faturamento']
+];
+const RX_EMPRESA = /\b(empresa|pj|cnpj|consultorio|clinica)\b/;
+function interpretar(texto){
+  const orig = texto.trim().replace(/\s+/g, ' ');
+  const low = orig.toLowerCase();
+  // same length as `low`, accents removed, so positions line up for cutting the description
+  const n = low.split('').map(ch => ch.normalize('NFD')[0]).join('');
+  const mask = new Array(n.length).fill(false);
+  const tira = re => {
+    const r = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
+    let m, achou = null;
+    while ((m = r.exec(n))) { if (!m[0].length) { r.lastIndex++; continue; } for (let i = m.index; i < m.index + m[0].length; i++) mask[i] = true; achou = achou || m; }
+    return achou;
+  };
+  const v = {};
+  const tem = re => re.test(n);
+
+  // instalments and date first, so their numbers are not taken for the amount
+  const parc = tira(/\b(?:parcelad[oa]\s+)?(?:em\s+)?(\d{1,2})\s*(?:x|vezes|parcelas)\b/) ||
+    (() => { const m = n.match(new RegExp(`\\b(?:em\\s+)?(${PAL_NUM})\\s+(?:vezes|parcelas)\\b`)); if (m) { tira(new RegExp(m[0].replace(/\s+/g, '\\s+'))); return [m[0], String(NUMS[m[1]])]; } return null; })();
+  if (parc) v.parcelas = Math.min(48, +parc[1]);
+  if (tira(/\banteontem\b/)) v.data = (() => { const d = new Date(); d.setDate(d.getDate() - 2); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })();
+  else if (tira(/\bontem\b/)) v.data = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; })();
+  else { tira(/\bhoje\b/); const m = tira(/\bdia\s+(\d{1,2})\b/); if (m) { const d = +m[1], h = hoje(); let ym = h.slice(0, 7); if (d > +h.slice(8)) ym = addMes(ym, -1); v.data = diaNoMes(ym, d); } }
+
+  // amount: digits (as speech recognition usually writes them) or numbers in words
+  const n2 = n.replace(RX_EXTENSO, (m, off) => {
+    const prox = (n.slice(off + m.length).trim().split(/\s/)[0]) || '';
+    if (/^(um|uma)$/.test(m) && !/^(real|reais|mil|centavos)/.test(prox)) return m;
+    const d = String(valorExtenso(m));
+    return d.length <= m.length ? d + ' '.repeat(m.length - d.length) : m;
+  });
+  const rv = /(?:r\$\s*)?(\d[\d.]*(?:,\d{1,2})?)(\s*mil\b)?(\s*(?:reais|real|conto|contos|pila))?(?:\s*e\s*(\d{1,2})\s*centavos)?|\bmil(\s*(?:reais|real))?\b/g;
+  let mv;
+  while ((mv = rv.exec(n2))) {
+    if (mask[mv.index]) continue;
+    let c = mv[1] ? parseValor(mv[1].replace(/\.$/, '')) : 100000;
+    if (isNaN(c)) continue;
+    if (mv[2]) c *= 1000;
+    if (mv[4]) c += +mv[4];
+    v.valor = c;
+    for (let i = mv.index; i < mv.index + mv[0].length; i++) mask[i] = true;
+    break;
+  }
+  tira(/\br\$|\breais\b|\breal\b|\bcentavos\b/);
+
+  // accounts said by name or by kind (card, cash, company...)
+  const ehEmpresa = tem(RX_EMPRESA);
+  function acharConta(trecho, filtro){
+    let melhor = null, nota = 0, achados = [];
+    for (const c of ativas()) {
+      if (filtro && !filtro(c)) continue;
+      const nome = c.nome.toLowerCase().split('').map(ch => ch.normalize('NFD')[0]).join('');
+      const toks = nome.split(/[^a-z0-9]+/).filter(t => t.length >= 3 && !/^(conta|de|da|do|das|dos)$/.test(t));
+      let s = 0; const hits = [];
+      for (const t of toks) if (new RegExp(`\\b${t}\\b`).test(trecho)) { s += 2; hits.push(t); }
+      if (c.tipo === 'cartao' && /\b(cartao|credito)\b/.test(trecho)) { s += 2; hits.push('cartao de credito', 'cartao', 'credito'); }
+      if (c.tipo === 'carteira' && /\b(dinheiro|especie|carteira)\b/.test(trecho)) { s += 2; hits.push('dinheiro', 'especie', 'carteira'); }
+      if (c.tipo === 'investimento' && /\b(investimento|reserva|poupanca|caixinha|aplicacao)/.test(trecho)) { s += 1; hits.push('investimentos', 'investimento', 'poupanca', 'caixinha', 'aplicacao'); }
+      if (c.ctx === 'empresa' && RX_EMPRESA.test(trecho)) { s += 1; hits.push('empresa', 'pj', 'cnpj'); }
+      if (c.tipo === 'corrente' && c.ctx === 'pessoal' && /\b(pix|debito|minha conta|conta pessoal)\b/.test(trecho)) { s += 1; hits.push('pix', 'debito', 'conta pessoal', 'minha conta'); }
+      for (const m of S.metas) if (m.conta === c.id) {
+        const mn = m.nome.toLowerCase().split('').map(ch => ch.normalize('NFD')[0]).join('');
+        for (const t of mn.split(/[^a-z0-9]+/).filter(t => t.length >= 4)) if (new RegExp(`\\b${t}\\b`).test(trecho)) { s += 2; hits.push(t); }
+      }
+      if (s > nota) { nota = s; melhor = c; achados = hits; }
+    }
+    if (melhor) for (const t of achados) tira(new RegExp(`\\b(?:(?:no|na|do|da|de|com|pelo|pela|para|pra|pro|em)\\s+)?(?:o\\s+|a\\s+|meu\\s+|minha\\s+)?(?:conta\\s+)?${t.replace(/\s+/g, '\\s+')}\\b`));
+    return melhor;
+  }
+  const naoCartao = c => c.tipo !== 'cartao' && c.tipo !== 'investimento';
+  const ctxPadrao = ehEmpresa || cfg.ctx === 'empresa' ? 'empresa' : 'pessoal';
+
+  if (tem(/\bfatura\b/) && tem(/\b(paguei|pagar|pagamento|quitei)\b/)) {
+    v.tipo = 'transferencia';
+    const dest = acharConta(n, c => c.tipo === 'cartao') || ativas().find(c => c.tipo === 'cartao');
+    v.destino = dest && dest.id;
+    v.conta = (acharConta(n, naoCartao) || contaPadrao(dest ? dest.ctx : 'pessoal') || {}).id;
+    v.descricao = 'Pagamento da fatura';
+    tira(/\b(paguei|pagar|pagamento|quitei)\b|\b(?:a\s+|da\s+)?fatura\b/);
+  } else if (tem(/\bpro.?labore\b|\bretirada\b/) || (tem(/\b(tirei|retirei|saquei|transferi|passei|puxei)\b/) && ehEmpresa && !tem(/\b(para|pra|pro)\s+(a\s+)?empresa\b/))) {
+    v.tipo = 'transferencia';
+    v.conta = (acharConta(n, c => c.ctx === 'empresa' && naoCartao(c)) || contaPadrao('empresa') || {}).id;
+    const corte = n.search(/\b(para|pra|pro)\b/);
+    v.destino = ((corte >= 0 && acharConta(n.slice(corte), c => c.ctx === 'pessoal' && c.tipo !== 'cartao')) || contaPadrao('pessoal') || {}).id;
+    v.descricao = tem(/\bpro.?labore\b/) ? 'Pró-labore' : 'Retirada da empresa';
+    tira(/\bpro.?labore\b|\bretirada\b|\b(tirei|retirei|saquei|transferi|passei|puxei)\b/);
+  } else if (tem(/\b(guardei|investi|apliquei|poupei|separei|reservei|coloquei)\b/)) {
+    v.tipo = 'transferencia';
+    const dest = acharConta(n, c => c.tipo === 'investimento');
+    const plano = planoGuardar(v.valor || 1);
+    v.destino = dest ? dest.id : (plano[0] || {}).conta;
+    v.conta = (acharConta(n, naoCartao) || contaPadrao(dest ? dest.ctx : 'pessoal') || {}).id;
+    const d = conta(v.destino); v.descricao = d ? 'Guardar: ' + d.nome : 'Guardar';
+    tira(/\b(guardei|investi|apliquei|poupei|separei|reservei|coloquei)\b/);
+  } else if (tem(/\b(transferi|passei|mandei|movi|enviei)\b/)) {
+    v.tipo = 'transferencia';
+    const corte = n.search(/\b(para|pra|pro)\b/);
+    const antes = corte >= 0 ? n.slice(0, corte) : n, depois = corte >= 0 ? n.slice(corte) : '';
+    const o = acharConta(antes, naoCartao), d = depois ? acharConta(depois, c => !o || c.id !== o.id) : null;
+    v.conta = (o || contaPadrao(ctxPadrao) || {}).id; v.destino = d ? d.id : '';
+    v.descricao = 'Transferência';
+    tira(/\b(transferi|passei|mandei|movi|enviei)\b/);
+  } else if (tem(/\b(recebi|entrou|entraram|ganhei|caiu|cairam|depositaram|pagaram|faturei|vendi|recebemos)\b/)) {
+    v.tipo = 'receita';
+    v.conta = (acharConta(n, naoCartao) || contaPadrao(ctxPadrao) || {}).id;
+    tira(/\b(recebi|entrou|entraram|ganhei|caiu|cairam|depositaram|me pagaram|pagaram|faturei|vendi|recebemos)\b/);
+  } else {
+    v.tipo = 'despesa';
+    v.conta = (acharConta(n, c => c.tipo !== 'investimento') || contaPadrao(ctxPadrao) || {}).id;
+    tira(/\b(gastei|paguei|comprei|gastamos|pagamos|compramos|foi|foram|deu|custou|torrei)\b/);
+  }
+
+  // category: a hint word first, then any category whose name was said
+  if (v.tipo !== 'transferencia') {
+    const cx = (conta(v.conta) || {}).ctx;
+    const validas = S.categorias.filter(k => k.tipo === v.tipo && (k.ctx === 'ambos' || k.ctx === cx));
+    const ok = new Set(validas.map(k => k.id));
+    for (const [re, id] of DICAS_CAT) if (ok.has(id) && re.test(n)) { v.categoria = id; break; }
+    if (!v.categoria) for (const k of validas) {
+      const kn = k.nome.toLowerCase().split('').map(ch => ch.normalize('NFD')[0]).join('');
+      if (kn.split(/[^a-z0-9]+/).some(t => t.length >= 4 && new RegExp(`\\b${t}`).test(n))) { v.categoria = k.id; break; }
+    }
+  }
+
+  // what is left becomes the description
+  if (!v.descricao) {
+    tira(/\b(eu|que|hoje|agora|reais?)\b/);
+    const fonte = orig.length === low.length ? orig : low;
+    let resto = fonte.split('').map((ch, i) => mask[i] ? ' ' : ch).join('').replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const borda = /^(no|na|nos|nas|em|com|de|do|da|dos|das|o|a|os|as|um|uma|pra|para|pro|e|pelo|pela|meu|minha|num|numa)\s+|\s+(no|na|nos|nas|em|com|de|do|da|dos|das|o|a|os|as|um|uma|pra|para|pro|e|pelo|pela|meu|minha)$/i;
+    let antes;
+    do { antes = resto; resto = resto.replace(borda, '').trim(); } while (resto !== antes);
+    if (/^(no|na|em|com|de|do|da|o|a|um|uma|e)$/i.test(resto)) resto = '';
+    v.descricao = resto ? cap(resto).slice(0, 60) : ((CATS.get(v.categoria) || {}).nome || '');
+  }
+  return v;
+}
+
+let reconhecedor = null;
+function abrirVoz(){ abrir('sub', 'Falar um lançamento', renderVoz); }
+function renderVoz(){
+  const exemplos = ['Gastei 45 reais no mercado com o cartão', 'Recebi 3 mil de salário', 'Comprei um fone de 900 em 3 vezes no cartão',
+    'Tirei 10 mil da empresa para a conta pessoal', 'Guardei 500 na reserva', 'Paguei 120 de luz ontem'];
+  $('sub').innerHTML = `${SR ? `<div class="micbox"><button class="mic" id="micBtn" type="button" aria-label="Começar a ouvir">${ICON.mic}</button>
+      <p class="lbl" id="micEstado" role="status">Toque no microfone e fale</p></div>`
+    : `<p class="dica">Toque no campo abaixo e use o microfone do teclado para ditar.</p>`}
+    <div class="grupo"><label class="campo" for="vozTxt"><span>O que você disse</span><textarea id="vozTxt" placeholder="Ex.: gastei 45 no mercado com o cartão"></textarea></label></div>
+    <button class="btn primary full" id="vozOk" type="button">Preencher lançamento</button>
+    <p class="sectionlabel">Exemplos</p><ul class="lista">${exemplos.map(e => `<li><button class="it" type="button" data-act="${act(() => { $('vozTxt').value = e; })}"><span class="tx"><small>“${esc(e)}”</small></span></button></li>`).join('')}</ul>
+    <p class="lbl">Você confere tudo antes de salvar. ${SR ? 'A fala é transcrita pelo reconhecimento de voz do aparelho, o mesmo do ditado do teclado.' : ''}</p>`;
+  $('vozOk').onclick = () => preencherPorVoz($('vozTxt').value);
+  if (SR) $('micBtn').onclick = alternarMic;
+}
+function preencherPorVoz(txt){
+  if (!txt.trim()) { toast('Fale ou digite o lançamento primeiro.'); return; }
+  const v = interpretar(txt);
+  const faltou = [v.valor ? '' : 'o valor', v.tipo === 'transferencia' && !v.destino ? 'para onde foi' : ''].filter(Boolean);
+  novoLanc(v, `Você disse: “${txt.trim()}”. ${faltou.length ? `Não entendi ${faltou.join(' nem ')}: complete abaixo.` : 'Confira e salve.'}`);
+}
+function alternarMic(){
+  const btn = $('micBtn'), est = $('micEstado');
+  if (reconhecedor) { reconhecedor.stop(); return; }
+  const r = new SR();
+  r.lang = 'pt-BR'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  let texto = '', erro = '';
+  r.onresult = e => { texto = [...e.results].map(x => x[0].transcript).join(' '); const t = $('vozTxt'); if (t) t.value = texto; };
+  r.onerror = e => { erro = e.error; };
+  r.onend = () => {
+    reconhecedor = null;
+    if (!$('micBtn')) return;
+    btn.classList.remove('on'); btn.setAttribute('aria-label', 'Começar a ouvir');
+    if (erro && erro !== 'aborted') {
+      est.textContent = erro === 'not-allowed' || erro === 'service-not-allowed' ? 'O microfone foi bloqueado. Libere nas configurações do navegador ou use o ditado do teclado.'
+        : erro === 'no-speech' ? 'Não ouvi nada. Toque e fale de novo.' : 'Não consegui ouvir agora. Use o ditado do teclado no campo abaixo.';
+      return;
+    }
+    est.textContent = texto ? 'Entendi. Preenchendo…' : 'Toque no microfone e fale';
+    if (texto) setTimeout(() => { if ($('micBtn')) preencherPorVoz(texto); }, 500);
+  };
+  try { r.start(); } catch(e) { est.textContent = 'Não consegui ligar o microfone. Use o ditado do teclado.'; return; }
+  reconhecedor = r;
+  btn.classList.add('on'); btn.setAttribute('aria-label', 'Parar de ouvir');
+  est.textContent = 'Ouvindo… toque de novo para parar';
+}
+
+// ---------- where the money came from and where it went ----------
+function origemDestino(ctx, f){
+  const nomeCat = id => (CATS.get(id) || {}).nome || 'Sem categoria';
+  const dobra = (itens, max, nomeResto) => { itens.sort((a, b) => b.v - a.v); if (itens.length <= max) return itens; const resto = itens.slice(max - 1).reduce((a, x) => a + x.v, 0); return itens.slice(0, max - 1).concat([{ nome:nomeResto, v:resto, cor:itens[max - 1].cor }]); };
+  let origens = [...f.porCatR.entries()].map(([id, v]) => ({ nome:nomeCat(id), v, cor:'var(--s1)' }));
+  if (f.entradas) origens.push({ nome: ctx === 'empresa' ? 'Aportes do pessoal' : 'Da empresa', v:f.entradas, cor:'var(--s1)' });
+  if (f.investido < 0) origens.push({ nome:'Resgate de investimentos', v:-f.investido, cor:'var(--s1)' });
+  let destinos = dobra([...f.porCat.entries()].map(([id, v]) => ({ nome:nomeCat(id), v, cor:'var(--s2)' })), 6, 'Outras despesas');
+  if (f.investido > 0) destinos.push({ nome:'Investido', v:f.investido, cor:'var(--s3)' });
+  if (f.saidas) destinos.push({ nome: ctx === 'empresa' ? 'Retiradas para o pessoal' : 'Para a empresa', v:f.saidas, cor:'var(--s1)' });
+  origens = dobra(origens, 5, 'Outras fontes');
+  const E = origens.reduce((a, x) => a + x.v, 0), S2 = destinos.reduce((a, x) => a + x.v, 0);
+  if (E > S2) destinos.push({ nome:'Ficou nas contas', v:E - S2, cor:'var(--s-rest)' });
+  else if (S2 > E) origens.push({ nome:'Saiu do saldo', v:S2 - E, cor:'var(--s-rest)' });
+  return { origens, destinos, total:Math.max(E, S2) };
+}
+function graficoFluxo(el, od){
+  const { origens, destinos, total } = od;
+  if (!total) { el.innerHTML = '<p class="vazio">Sem movimento neste mês.</p>'; return; }
+  const W = largura(el), T = 24, gap = 8, nmax = Math.max(origens.length, destinos.length);
+  const H = Math.max(200, nmax * 46), k = (H - gap * (nmax - 1)) / total;
+  const lab = Math.round(W * 0.31), nw = 8, xL = lab, xM = Math.round(W / 2 - nw / 2), xR = W - lab - nw;
+  const empilha = nos => { const alt = nos.reduce((a, x) => a + x.v * k, 0) + gap * (nos.length - 1); let y = T + (H - alt) / 2; for (const x of nos) { x.h = Math.max(1, x.v * k); x.y = y; y += x.h + gap; } };
+  empilha(origens); empilha(destinos);
+  const mh = total * k, my = T + (H - mh) / 2;
+  const banda = (x1, y1, h, x2, y2, cor) => { const c = (x1 + x2) / 2; return `<path d="M${x1},${y1}C${c},${y1} ${c},${y2} ${x2},${y2}V${y2 + h}C${c},${y2 + h} ${c},${y1 + h} ${x1},${y1 + h}Z" fill="${cor}" fill-opacity=".25"/>`; };
+  let s = `<svg viewBox="0 0 ${W} ${H + T + 8}" width="${W}" height="${H + T + 8}">`;
+  let ym = my; for (const x of origens) { s += banda(xL + nw, x.y, x.h, xM, ym, x.cor); ym += x.h; }
+  ym = my; for (const x of destinos) { s += banda(xM + nw, ym, x.h, xR, x.y, x.cor); ym += x.h; }
+  s += `<rect x="${xM}" y="${my}" width="${nw}" height="${mh}" rx="2" fill="var(--axis)"/><text x="${xM + nw / 2}" y="${my - 8}" text-anchor="middle" class="forte">${esc(fmt(total))}</text>`;
+  // labels sit at their node's middle, pushed apart when they would touch
+  const rotulos = (nos, x, ancora) => {
+    const ys = nos.map(n => n.y + n.h / 2);
+    for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] + 30);
+    const excesso = ys.length ? ys[ys.length - 1] - (T + H - 10) : 0;
+    if (excesso > 0) for (let i = ys.length - 1; i >= 0; i--) { ys[i] -= excesso; if (i && ys[i] - ys[i - 1] >= 30) break; }
+    for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.min(ys[i], ys[i + 1] - 30);
+    return nos.map((n, i) => {
+      const nome = n.nome.length > 17 ? n.nome.slice(0, 16) + '…' : n.nome;
+      return `<text x="${x}" y="${ys[i] - 2}" text-anchor="${ancora}" class="forte">${esc(nome)}</text><text x="${x}" y="${ys[i] + 12}" text-anchor="${ancora}">${esc(fmtEixo(n.v))}</text>`;
+    }).join('');
+  };
+  for (const x of origens) s += `<rect x="${xL}" y="${x.y}" width="${nw}" height="${x.h}" rx="2" fill="${x.cor}"/>`;
+  for (const x of destinos) s += `<rect x="${xR}" y="${x.y}" width="${nw}" height="${x.h}" rx="2" fill="${x.cor}"/>`;
+  s += rotulos(origens, xL - 6, 'end') + rotulos(destinos, xR + nw + 6, 'start');
+  const hit = (x, n, w, lado) => `<rect class="hit" x="${x}" y="${n.y - Math.max(0, (24 - n.h) / 2)}" width="${w}" height="${Math.max(24, n.h)}" ${tipAttr(n.nome, [[n.cor, (lado === 'o' ? 'veio daqui · ' : 'foi para cá · ') + fmtPct(n.v / total * 100), fmt(n.v)]])}/>`;
+  for (const x of origens) s += hit(0, x, xL + nw, 'o');
+  for (const x of destinos) s += hit(xR, x, W - xR, 'd');
+  el.innerHTML = s + '</svg>';
+}
+function cartaoFluxo(ctx, m, f, id){
+  const od = origemDestino(ctx, f);
+  const linhas = (lista, total) => lista.map(x => `<tr><td><span class="chave" style="background:${x.cor}"></span>${esc(x.nome)}</td><td>${fmtN(x.v)}</td><td>${fmtPct(x.v / total * 100)}</td></tr>`).join('');
+  return { od, html: `<div class="card"><h2>De onde veio, para onde foi <span class="sub">${MESES[+m.slice(5) - 1]}</span></h2>
+    <div class="legenda"><span><i style="background:var(--s1)"></i>Entrou</span><span><i style="background:var(--s2)"></i>Gastos</span><span><i style="background:var(--s3)"></i>Investido</span><span><i style="background:var(--s-rest)"></i>Saldo</span></div>
+    <div class="chart" id="${id}"></div>
+    ${od.total ? `<details class="tab"><summary>Ver tabela (R$)</summary><table class="tabela"><thead><tr><th>Veio de</th><th>Valor</th><th>%</th></tr></thead><tbody>${linhas(od.origens, od.total)}</tbody></table>
+    <table class="tabela" style="margin-top:12px"><thead><tr><th>Foi para</th><th>Valor</th><th>%</th></tr></thead><tbody>${linhas(od.destinos, od.total)}</tbody></table></details>` : ''}</div>` };
+}
+
 const RENDER = { inicio:renderInicio, extrato:renderExtrato, guardar:renderGuardar, relatorios:renderRelatorios };
 
 // ---------- generic form ----------
@@ -822,7 +1116,7 @@ function montarForm(spec){
     }
     h += '</div>';
   }
-  el.innerHTML = h;
+  el.innerHTML = (spec.aviso ? `<p class="dica" role="status">${esc(spec.aviso)}</p>` : '') + h;
   $('delBtn').hidden = !spec.apagar;
   $('saveBtn').textContent = spec.botao || 'Salvar';
   el.oninput = el.onchange = () => atualizarForm();
@@ -892,11 +1186,11 @@ function camposLanc(novo){
     { id:'valor', rotulo:'Valor', tipo:'valor', obrigatorio:true, positivo:true, grande:true,
       ajuda: v => novo && v.tipo === 'despesa' && ehCartao(v) && v.parcelas > 1 && v.valor > 0 ? `${v.parcelas}× de ${fmt(Math.floor(v.valor / v.parcelas))}` : '' },
     { id:'descricao', rotulo:'Descrição', tipo:'texto', placeholder:'Ex.: Mercado do mês' },
-    { id:'conta', rotulo:'Conta', tipo:'lista', bloco:1, rotuloDe: v => v.tipo === 'transferencia' ? 'De' : 'Conta',
+    { id:'conta', rotulo:'Conta', tipo:'lista', bloco:1, rotuloDe: v => v.tipo === 'receita' ? 'Entrou em (conta)' : 'Saiu de (conta)',
       opcoes: v => opcoesContas(c => v.tipo !== 'transferencia' || c.tipo !== 'cartao') },
-    { id:'destino', rotulo:'Para', tipo:'lista', bloco:1, mostrar: v => v.tipo === 'transferencia',
+    { id:'destino', rotulo:'Foi para (conta)', tipo:'lista', bloco:1, mostrar: v => v.tipo === 'transferencia',
       opcoes: v => opcoesContas(c => c.id !== v.conta) },
-    { id:'categoria', rotulo:'Categoria', tipo:'lista', bloco:1, mostrar: v => v.tipo !== 'transferencia',
+    { id:'categoria', rotulo:'Categoria', tipo:'lista', bloco:1, mostrar: v => v.tipo !== 'transferencia', rotuloDe: v => v.tipo === 'receita' ? 'Veio de (fonte)' : 'Foi para (categoria)',
       opcoes: v => { const cx = (conta(v.conta) || {}).ctx; return S.categorias.filter(k => k.tipo === (v.tipo === 'receita' ? 'receita' : 'despesa') && (k.ctx === 'ambos' || k.ctx === cx)).sort((a, b) => a.nome.localeCompare(b.nome)).map(k => [k.id, k.nome]); } },
     { id:'data', rotulo:'Data', tipo:'data', bloco:1, obrigatorio:true,
       ajuda: v => ehCartao(v) && v.tipo !== 'transferencia' && /^\d{4}-\d{2}-\d{2}$/.test(v.data || '') ? (() => { const c = conta(v.conta), f = faturaDe(c, v.data); return `Entra na fatura de ${nomeMes(f)} (vence ${dataBr(diaNoMes(f, c.vencimento || 10))}).`; })() : '' },
@@ -907,10 +1201,10 @@ function camposLanc(novo){
     { id:'nota', rotulo:'Nota', tipo:'nota', bloco:2 }
   ];
 }
-function novoLanc(pre){
+function novoLanc(pre, aviso){
   const v = Object.assign({ tipo:'despesa', valor:null, descricao:'', conta:(contaPadrao(cfg.ctx === 'tudo' ? 'pessoal' : cfg.ctx) || {}).id, data:hoje(), parcelas:1, nota:'' }, pre);
   if (v.tipo === 'transferencia' && v.destino && (conta(v.destino) || {}).tipo === 'cartao' && !v.fatura) v.fatura = faturaAPagar(conta(v.destino));
-  abrirForm({ titulo:'Novo lançamento', valores:v, campos:camposLanc(true), salvar: v2 => salvarLanc(v2, null) });
+  abrirForm({ titulo:'Novo lançamento', valores:v, aviso, campos:camposLanc(true), salvar: v2 => salvarLanc(v2, null) });
 }
 function editarLanc(id){
   const l = S.lancs.find(x => x.id === id); if (!l) return;

@@ -171,3 +171,15 @@ dialog p{margin:0 0 16px}
 .acoes .btn{flex:1 1 120px}
 .toast{position:fixed;left:50%;bottom:calc(140px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--toast-bg);color:#FFFFFF;
   padding:10px 16px;border-radius:12px;max-width:90vw;z-index:40}
+
+/* voz */
+.acoestopo{display:flex;gap:8px;margin:0 0 12px}
+.acoestopo .btn{flex:1 1 auto}
+.acoestopo .btn:last-child{flex:0 0 auto}
+.micbox{display:flex;flex-direction:column;align-items:center;gap:8px;margin:8px 0 16px}
+.mic{width:96px;height:96px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;cursor:pointer}
+.mic svg{width:44px;height:44px}
+.mic.on{background:var(--danger);color:var(--danger-ink);animation:pulso 1.2s ease-in-out infinite}
+@keyframes pulso{50%{transform:scale(1.06)}}
+@media (prefers-reduced-motion: reduce){.mic.on{animation:none}}
+.chave{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:baseline}
