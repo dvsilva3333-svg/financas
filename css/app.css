@@ -6,6 +6,7 @@
   /* charts: categorical slots 1-3 (validated), chrome and status */
   --s1:#257DE0; --s2:#F47230; --s3:#00B894; --s-rest:#C2C2C2;
   --grid:#E7E7E7; --axis:#C2C2C2; --ok:#0AAC23; --warn:#FBB315; --crit:#DC3C3D;
+  --painel:linear-gradient(155deg,#1F8F5B 0%,#0E5534 100%); --sombra:0 1px 2px rgba(0,0,0,.05),0 4px 14px -8px rgba(0,0,0,.12);
   --sf:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif;
   color-scheme:light dark;
 }
@@ -14,14 +15,14 @@
     --bg:#000000; --paper:#1C1C1E; --ink:#FFFFFF; --muted:#98989F; --line:#38383A; --field:rgba(118,118,128,.24);
     --danger:#FF6961; --danger-ink:#000000; --pos:#53C556; --neg:#FF6961; --accent:#2FA36B; --accent-ink:#000000;
     --head-bg:rgba(22,22,24,.86); --toast-bg:rgba(58,58,60,.92);
-    --s1:#338CED; --s2:#E76624; --s3:#00A888; --s-rest:#474747; --grid:#303030; --axis:#474747;
+    --s1:#338CED; --s2:#E76624; --s3:#00A888; --s-rest:#474747; --grid:#303030; --axis:#474747; --painel:linear-gradient(155deg,#17663F 0%,#0A3622 100%); --sombra:none;
   }
 }
 :root[data-theme="dark"]{
   --bg:#000000; --paper:#1C1C1E; --ink:#FFFFFF; --muted:#98989F; --line:#38383A; --field:rgba(118,118,128,.24);
   --danger:#FF6961; --danger-ink:#000000; --pos:#53C556; --neg:#FF6961; --accent:#2FA36B; --accent-ink:#000000;
   --head-bg:rgba(22,22,24,.86); --toast-bg:rgba(58,58,60,.92);
-  --s1:#338CED; --s2:#E76624; --s3:#00A888; --s-rest:#474747; --grid:#303030; --axis:#474747;
+  --s1:#338CED; --s2:#E76624; --s3:#00A888; --s-rest:#474747; --grid:#303030; --axis:#474747; --painel:linear-gradient(155deg,#17663F 0%,#0A3622 100%); --sombra:none;
 }
 :root[data-theme="light"]{color-scheme:light}
 :root[data-theme="dark"]{color-scheme:dark}
@@ -70,12 +71,12 @@ a{color:var(--accent);font-weight:600}
 .mesnav b{font-size:17px}
 
 /* cartões e números */
-.card{background:var(--paper);border-radius:14px;padding:14px 16px;margin:0 0 12px}
-.card h2{margin:0 0 8px;font-size:17px}
+.card{background:var(--paper);border-radius:18px;padding:16px;margin:0 0 14px;box-shadow:var(--sombra)}
+.card h2{margin:0 0 10px;font-size:18px;letter-spacing:-.01em}
 .card h2 .sub{font-weight:400;color:var(--muted);font-size:14px}
 .hero{font-size:40px;font-weight:700;letter-spacing:-.02em;margin:2px 0}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:8px;margin:0 0 12px}
-.tile{background:var(--paper);border-radius:14px;padding:12px 14px}
+.tile{background:var(--paper);border-radius:18px;padding:12px 14px;box-shadow:var(--sombra)}
 .tile .rot{color:var(--muted);font-size:14px}
 .tile .val{font-size:22px;font-weight:600}
 .lbl{color:var(--muted);font-size:14px}
@@ -102,7 +103,7 @@ a{color:var(--accent);font-weight:600}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 
 /* listas */
-.lista{list-style:none;margin:0 0 12px;padding:0;background:var(--paper);border-radius:14px;overflow:hidden}
+.lista{list-style:none;margin:0 0 14px;padding:0;background:var(--paper);border-radius:18px;overflow:hidden;box-shadow:var(--sombra)}
 .lista:empty{display:none}
 .lista li + li{border-top:.5px solid var(--line)}
 .lista .it{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 16px;border:0;background:none;text-align:left;cursor:pointer}
@@ -111,9 +112,9 @@ a{color:var(--accent);font-weight:600}
 .lista .tx b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lista .tx small{display:block;color:var(--muted);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lista .vl{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
-.dia{margin:16px 16px 6px;color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.02em;display:flex;justify-content:space-between}
+.dia{margin:20px 4px 8px;color:var(--muted);font-size:15px;font-weight:600;display:flex;justify-content:space-between}
 .vazio,.rodape{color:var(--muted);text-align:center;margin:24px 0}
-.sectionlabel{margin:20px 16px 6px;color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.02em}
+.sectionlabel{margin:26px 4px 10px;color:var(--ink);font-size:20px;font-weight:700;letter-spacing:-.01em}
 
 /* tabelas */
 .tabela{width:100%;border-collapse:collapse;font-size:15px}
@@ -183,3 +184,32 @@ dialog p{margin:0 0 16px}
 @keyframes pulso{50%{transform:scale(1.06)}}
 @media (prefers-reduced-motion: reduce){.mic.on{animation:none}}
 .chave{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:baseline}
+
+/* painel de resumo (Início e Guardar) */
+.painel{background:var(--painel);color:#fff;border-radius:22px;padding:20px 18px 16px;margin:0 0 14px;box-shadow:0 10px 30px -16px rgba(14,85,52,.7)}
+.plbl{font-size:15px;color:rgba(255,255,255,.82)}
+.pval{font-size:44px;font-weight:700;letter-spacing:-.03em;line-height:1.05;margin:4px 0 6px}
+.psub{font-size:14px;color:rgba(255,255,255,.82)}
+.pmes{margin:18px 0 8px;font-size:13px;font-weight:600;color:rgba(255,255,255,.82)}
+.pstats{background:rgba(255,255,255,.12);border-radius:14px;padding:2px 12px}
+.pstats.dois{margin-top:12px}
+.pstats div{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:40px}
+.pstats div + div{border-top:.5px solid rgba(255,255,255,.2)}
+.pstats span{display:flex;align-items:center;gap:6px;font-size:15px;color:rgba(255,255,255,.88)}
+.pstats svg{width:16px;height:16px}
+.pstats b{font-size:16px;font-weight:700;white-space:nowrap}
+.painel .meter{background:rgba(255,255,255,.22);height:8px;margin:14px 0 8px}
+.painel .meter i{background:#fff}
+.pmeta .linha2{align-items:center;font-size:14px;color:rgba(255,255,255,.9)}
+.pmeta svg{width:16px;height:16px;vertical-align:-3px}
+.btn.claro{background:#fff;color:#0E5534;flex:none}
+.painel :focus-visible{outline-color:#fff}
+
+/* ícone de direção do dinheiro nas listas */
+.ic{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center}
+.ic svg{width:20px;height:20px}
+.ic.out{color:var(--s2);background:color-mix(in srgb, var(--s2) 15%, transparent)}
+.ic.in{color:var(--s1);background:color-mix(in srgb, var(--s1) 15%, transparent)}
+.ic.inv{color:var(--s3);background:color-mix(in srgb, var(--s3) 16%, transparent)}
+.ic.tr{color:var(--muted);background:var(--field)}
+.lista .it:has(.ic){padding-left:12px}

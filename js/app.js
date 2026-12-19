@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const DB_NAME = 'financas';
 const DAY = 86400000;
 
@@ -334,6 +334,9 @@ document.addEventListener('click', e => {
 });
 
 const ICON = {
+  entra:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7l-10 10"/><path d="M16 17l-9 0l0 -9"/></svg>',
+  sai:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7l-10 10"/><path d="M8 7l9 0l0 9"/></svg>',
+  troca:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 17l-18 0"/><path d="M6 10l-3 -3l3 -3"/><path d="M3 7l18 0"/><path d="M18 20l3 -3l-3 -3"/></svg>',
   chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg>',
   prev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>',
   next:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"/></svg>',
@@ -370,8 +373,9 @@ function linhaLanc(l, ctx){
   const sub = (l.tipo === 'transferencia' ? `${cn} → ${d ? d.nome : '?'}` : l.tipo === 'receita' ? `${kn} → ${cn}` : `${cn} → ${kn}`)
     + (l.parcelas > 1 ? ` · ${l.parcela}/${l.parcelas}` : '');
   const valor = (sinal < 0 ? '− ' : sinal > 0 ? '+ ' : '') + fmt(l.valor);
+  const ic = l.tipo === 'despesa' ? ['sai', 'out'] : l.tipo === 'receita' ? ['entra', 'in'] : d && d.tipo === 'investimento' ? ['entra', 'inv'] : ['troca', 'tr'];
   return `<li><button class="it" type="button" data-act="${act(() => editarLanc(l.id))}">
-    <span class="tx"><b>${esc(titulo)}</b><small>${esc(sub)}</small></span>
+    <span class="ic ${ic[1]}">${ICON[ic[0]]}</span><span class="tx"><b>${esc(titulo)}</b><small>${esc(sub)}</small></span>
     <span class="vl ${sinal > 0 ? 'pos' : ''}">${valor}</span></button></li>`;
 }
 
@@ -560,30 +564,32 @@ async function renderInicio(){
   const inv = cs.filter(c => c.tipo === 'investimento').reduce((a, c) => a + saldo(c), 0);
   const cart = cs.filter(c => c.tipo === 'cartao').reduce((a, c) => a + saldo(c), 0);
   let h = segCtx(ctx, mudarCtx) + await avisoBackup();
-  h += `<div class="acoestopo"><button class="btn primary" type="button" data-act="${act(abrirVoz)}">${ICON.mic} Falar um lançamento</button>
-    <button class="btn" type="button" data-act="${act(() => novoLanc({}))}">Digitar</button></div>`;
 
   if (!S.lancs.length) h += `<div class="dica"><b>Primeiros passos</b><br>1. Confira suas contas e os saldos de hoje em <a href="#" data-act="${act(() => abrir('sub', 'Contas', renderContas))}">Ajustes › Contas</a>.<br>2. Toque em + para lançar o que entrou e saiu.<br>3. Veja na aba Guardar quanto investir do que você ganha.</div>`;
 
-  h += `<div class="card"><div class="lbl">Disponível em contas</div><div class="hero ${disp < 0 ? 'neg' : ''}">${fmt(disp)}</div>
-    <div class="linha2"><span class="lbl">Investido</span><b class="num">${fmt(inv)}</b></div>
-    ${cs.some(c => c.tipo === 'cartao') ? `<div class="linha2"><span class="lbl">Cartões (a pagar)</span><b class="num">${fmt(-cart)}</b></div>` : ''}</div>`;
+  const entrou = renda(f), saiu = f.despesas + f.saidas, sobra = entrou - saiu, mesNome = MESES[+m.slice(5) - 1];
+  h += `<section class="painel" aria-label="Resumo">
+    <div class="plbl">Disponível em contas</div>
+    <div class="pval num">${fmt(disp)}</div>
+    <div class="psub num">Investido ${fmt(inv)}${cs.some(c => c.tipo === 'cartao') ? ` · Cartões a pagar ${fmt(-cart)}` : ''}</div>
+    <div class="pmes">Em ${mesNome}</div>
+    <div class="pstats">
+      <div><span>${ICON.entra} Entrou</span><b class="num">${fmt(entrou)}</b></div>
+      <div><span>${ICON.sai} Saiu</span><b class="num">${fmt(saiu)}</b></div>
+      <div><span>${ctx === 'empresa' ? 'Resultado' : 'Sobrou'}</span><b class="num">${fmt(sobra)}</b></div>
+    </div>`;
+  if (ctx === 'pessoal' && entrou > 0) {
+    const alvo = Math.round(entrou * cfg.regra.investir / 100), falta = Math.max(0, alvo - f.investido);
+    h += `<div class="pmeta"><div class="meter" role="img" aria-label="Investido ${fmtPct(f.investido / alvo * 100)} da meta"><i style="width:${Math.min(100, alvo ? Math.max(0, f.investido) / alvo * 100 : 0).toFixed(1)}%"></i></div>
+      <div class="linha2"><span>${falta ? `Faltam ${fmt(falta)} para investir ${cfg.regra.investir}%` : ICON.ok + ' Meta de investimento cumprida'}</span>
+      <button class="btn small claro" type="button" data-act="${act(() => irTab('guardar'))}">Guardar</button></div></div>`;
+  }
+  h += `</section>`;
+  h += `<div class="acoestopo"><button class="btn primary" type="button" data-act="${act(abrirVoz)}">${ICON.mic} Falar um lançamento</button>
+    <button class="btn" type="button" data-act="${act(() => novoLanc({}))}">Digitar</button></div>`;
 
   const fluxoIni = cartaoFluxo(ctx, m, f, 'gFluxoIni');
   h += fluxoIni.html;
-  const sobra = renda(f) - f.despesas - f.saidas;
-  h += `<div class="card"><h2>${cap(nomeMes(m))}</h2>
-    <div class="linha2"><span class="lbl">${ctx === 'pessoal' ? 'Renda' : 'Receitas'}</span><b class="num pos">${fmt(ctx === 'pessoal' ? renda(f) : f.receitas)}</b></div>
-    <div class="linha2"><span class="lbl">Despesas</span><b class="num">${fmt(f.despesas)}</b></div>
-    ${ctx === 'empresa' && f.saidas ? `<div class="linha2"><span class="lbl">Retiradas para o pessoal</span><b class="num">${fmt(f.saidas)}</b></div>` : ''}
-    <div class="linha2"><span class="lbl">${ctx === 'empresa' ? 'Resultado' : 'Sobra'}</span><b class="num ${sobra < 0 ? 'neg' : ''}">${fmt(ctx === 'empresa' ? f.receitas - f.despesas : sobra)}</b></div>`;
-  if (ctx === 'pessoal' && renda(f) > 0) {
-    const alvo = Math.round(renda(f) * cfg.regra.investir / 100), falta = Math.max(0, alvo - f.investido);
-    h += `<div class="meter" role="img" aria-label="Investido ${fmtPct(f.investido / alvo * 100)} da meta"><i class="${falta ? '' : 'ok'}" style="width:${Math.min(100, alvo ? f.investido / alvo * 100 : 0).toFixed(1)}%"></i></div>
-      <div class="linha2"><span class="estado">${falta ? `Faltam ${fmt(falta)} para investir ${cfg.regra.investir}% da renda` : ICON.ok + ' Meta de investimento do mês cumprida'}</span>
-      <a href="#" data-act="${act(() => irTab('guardar'))}">Guardar</a></div>`;
-  }
-  h += `</div>`;
 
   // fixed bills of the month
   const fixas = S.fixas.filter(x => x.ativa !== false && naCtx(conta(x.conta), ctx));
@@ -673,11 +679,11 @@ function renderGuardar(){
   const alvoInv = Math.round(r * regra.investir / 100), falta = Math.max(0, alvoInv - f.investido);
   let h = `<p class="lbl" style="margin:0 0 8px">Seu dinheiro pessoal. A empresa entra aqui pelo que você retira dela.</p>` + mesNav(m, x => { mesG = x; rerender(); });
 
-  h += `<div class="card"><div class="lbl">Para investir em ${MESES[+m.slice(5) - 1]} (${regra.investir}% da renda)</div>
-    <div class="hero">${fmt(alvoInv)}</div>
+  h += `<section class="painel"><div class="plbl">Para investir em ${MESES[+m.slice(5) - 1]} (${regra.investir}% da renda)</div>
+    <div class="pval num">${fmt(alvoInv)}</div>
     <div class="meter" role="img" aria-label="Investido ${fmtPct(alvoInv ? f.investido / alvoInv * 100 : 0)} da meta"><i class="${falta || !alvoInv ? '' : 'ok'}" style="width:${Math.min(100, alvoInv ? Math.max(0, f.investido) / alvoInv * 100 : 0).toFixed(1)}%"></i></div>
-    <div class="linha2"><span class="lbl">Já investido</span><b class="num">${fmt(f.investido)}</b></div>
-    <div class="linha2"><span class="lbl">Falta</span><b class="num">${fmt(falta)}</b></div></div>`;
+    <div class="pstats dois"><div><span>Já investido</span><b class="num">${fmt(f.investido)}</b></div>
+    <div><span>Falta</span><b class="num">${fmt(falta)}</b></div></div></section>`;
 
   if (!r) h += `<p class="dica">Lance o que entrou neste mês (salário, retiradas da empresa) para o app calcular quanto investir.</p>`;
   else {
