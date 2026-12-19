@@ -33,6 +33,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 [hidden]{display:none !important}
 .wrap{max-width:680px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left));padding-right:max(16px, env(safe-area-inset-right))}
 .num{font-variant-numeric:tabular-nums}
+a{color:var(--accent);font-weight:600}
 .pos{color:var(--pos)} .neg{color:var(--neg)} .muted{color:var(--muted)}
 
 /* topo */

@@ -32,6 +32,8 @@ const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 // money is kept in cents (integers)
 const BRL = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL' });
 const fmt = c => BRL.format((c || 0) / 100);
+const NUM = new Intl.NumberFormat('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 });
+const fmtN = c => NUM.format((c || 0) / 100);
 const fmtPct = (x, casas = 0) => x == null || !isFinite(x) ? '–' : x.toLocaleString('pt-BR', { maximumFractionDigits: casas, minimumFractionDigits: casas }) + '%';
 function fmtEixo(c){
   const r = c / 100, a = Math.abs(r);
@@ -614,7 +616,7 @@ async function renderInicio(){
     }).join('')}</div>`;
   }
 
-  const ult = S.lancs.filter(l => naCtx(conta(l.conta), ctx) || naCtx(conta(l.destino), ctx)).slice(0, 8);
+  const hj = hoje(), ult = S.lancs.filter(l => l.data <= hj && (naCtx(conta(l.conta), ctx) || naCtx(conta(l.destino), ctx))).slice(0, 8);
   h += `<p class="sectionlabel">Últimos lançamentos</p><ul class="lista" id="lista">${ult.map(l => linhaLanc(l, ctx)).join('')}</ul>`;
   if (!ult.length) h += `<p class="vazio">Nada lançado ainda.</p>`;
   else h += `<button class="btn full" type="button" data-act="${act(() => irTab('extrato'))}">Ver extrato</button>`;
@@ -729,8 +731,8 @@ function renderGuardar(){
   const vals = pts.map(p => p.v).filter(v => v != null);
   h += `<div class="card"><h2>Quanto da renda sobrou <span class="sub">${vals.length ? 'média ' + fmtPct(vals.reduce((a, b) => a + b, 0) / vals.length) : ''}</span></h2>
     <div class="chart" id="gPoup"></div>
-    <details class="tab"><summary>Ver tabela</summary><table class="tabela"><thead><tr><th>Mês</th><th>Renda</th><th>Despesas</th><th>Sobrou</th></tr></thead><tbody>
-    ${meses.map((x, i) => { const g = fs.get(x); return `<tr><td>${cap(mesCurto(x))}</td><td>${fmt(renda(g))}</td><td>${fmt(g.despesas)}</td><td>${fmtPct(pts[i].v, 1)}</td></tr>`; }).join('')}
+    <details class="tab"><summary>Ver tabela (R$)</summary><table class="tabela"><thead><tr><th>Mês</th><th>Renda</th><th>Despesas</th><th>Sobrou</th></tr></thead><tbody>
+    ${meses.map((x, i) => { const g = fs.get(x); return renda(g) || g.despesas ? `<tr><td>${cap(mesCurto(x))}</td><td>${fmtN(renda(g))}</td><td>${fmtN(g.despesas)}</td><td>${fmtPct(pts[i].v, 1)}</td></tr>` : ''; }).join('')}
     </tbody></table></details></div>`;
   $('guardar').innerHTML = h;
   graficoLinha($('gPoup'), pts, { pct:true, nome:'Sobrou', eixo: v => v + '%', valor: v => fmtPct(v, 0) });
@@ -763,11 +765,11 @@ function renderRelatorios(){
   // 12 months
   const meses = ultimosMeses(m, 12), fs = fluxos(ctx, meses);
   const series = [{ nome: ctx === 'pessoal' ? 'Renda' : 'Receitas', cor:'var(--s1)' }, { nome:'Despesas', cor:'var(--s2)' }];
-  h += `<div class="card"><h2>Entradas e despesas, 12 meses</h2><div class="legenda">${series.map(s => `<span><i style="background:${s.cor}"></i>${s.nome}</span>`).join('')}</div>
+  h += `<div class="card"><h2>Entradas e despesas, 12 meses <span class="sub">valores em R$</span></h2><div class="legenda">${series.map(s => `<span><i style="background:${s.cor}"></i>${s.nome}</span>`).join('')}</div>
     <div class="chart" id="gMeses"></div>
     <div class="rolar"><table class="tabela"><thead><tr><th>Mês</th><th>${series[0].nome}</th><th>Despesas</th><th>Resultado</th>${ctx === 'pessoal' ? '<th>Sobrou</th>' : ''}</tr></thead><tbody>
-    ${meses.slice().reverse().map(x => { const g = fs.get(x), rr = ctx === 'pessoal' ? renda(g) : g.receitas, rs = rr - g.despesas;
-      return `<tr><td>${cap(mesCurto(x))}</td><td>${fmt(rr)}</td><td>${fmt(g.despesas)}</td><td class="${rs < 0 ? 'neg' : ''}">${fmt(rs)}</td>${ctx === 'pessoal' ? `<td>${rr > 0 ? fmtPct(rs / rr * 100) : '–'}</td>` : ''}</tr>`; }).join('')}
+    ${meses.slice().reverse().filter(x => { const g = fs.get(x); return g.receitas || g.despesas || g.entradas || g.saidas; }).map(x => { const g = fs.get(x), rr = ctx === 'pessoal' ? renda(g) : g.receitas, rs = rr - g.despesas;
+      return `<tr><td>${cap(mesCurto(x))}</td><td>${fmtN(rr)}</td><td>${fmtN(g.despesas)}</td><td class="${rs < 0 ? 'neg' : ''}">${fmtN(rs)}</td>${ctx === 'pessoal' ? `<td>${rr > 0 ? fmtPct(rs / rr * 100) : '–'}</td>` : ''}</tr>`; }).join('')}
     </tbody></table></div></div>`;
 
   // net worth
