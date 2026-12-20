@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 const DB_NAME = 'financas';
 const DAY = 86400000;
 
@@ -100,7 +100,7 @@ const Store = (function(){
 // ---------- data in memory ----------
 const S = { contas:[], categorias:[], lancs:[], fixas:[], metas:[] };
 let CONTAS = new Map(), CATS = new Map();
-const CFG_PADRAO = () => ({ ctx:'pessoal', regra:{ essencial:50, estilo:30, investir:20 }, reservaMeses:6, orc:{}, ultimoBackup:0 });
+const CFG_PADRAO = () => ({ equipe:[], ctx:'pessoal', regra:{ essencial:50, estilo:30, investir:20 }, reservaMeses:6, orc:{}, ultimoBackup:0 });
 let cfg = CFG_PADRAO();
 
 async function carregar(){
@@ -116,6 +116,45 @@ const salvarCfg = () => Store.setKv('cfg', cfg);
 async function gravar(store, recs){ await Store.put(store, recs); await carregar(); }
 async function apagar(store, ids){ await Store.del(store, ids); await carregar(); }
 
+const cat = (id, nome, tipo, ctx, grupo) => ({ id:'k-' + id, nome, tipo, ctx, grupo: grupo || 'essencial' });
+// company categories added in 1.3.0 (also given to people who already use the app)
+const CATS_EMPRESA_2 = () => [
+  cat('encargos', 'Encargos trabalhistas', 'despesa', 'empresa'), cat('beneficios', 'Benefícios da equipe', 'despesa', 'empresa'),
+  cat('prestadores', 'Prestadores e freelancers', 'despesa', 'empresa'), cat('contador', 'Contador', 'despesa', 'empresa'),
+  cat('contas-emp', 'Luz, água e internet da empresa', 'despesa', 'empresa'), cat('equipamentos', 'Equipamentos e manutenção', 'despesa', 'empresa'),
+  cat('cursos-emp', 'Cursos e congressos', 'despesa', 'empresa'), cat('deslocamento', 'Deslocamento a trabalho', 'despesa', 'empresa')
+];
+// what goes in each starting category: shown under the category when you pick it
+const DESC_CAT = {
+  'k-moradia':'Aluguel, condomínio, IPTU ou prestação da casa.', 'k-mercado':'Supermercado, feira, padaria e açougue.',
+  'k-casa':'Luz, água, gás, internet e celular de casa.', 'k-transporte':'Combustível, Uber, ônibus, estacionamento, IPVA e oficina.',
+  'k-saude':'Plano de saúde, farmácia, consultas, exames e academia.', 'k-educacao':'Escola, faculdade, cursos e livros.',
+  'k-restaurantes':'Restaurantes, delivery, lanches e café.', 'k-lazer':'Cinema, shows, passeios e festas.',
+  'k-compras':'Roupas, calçados, eletrônicos e compras on-line.', 'k-assinaturas':'Streaming, aplicativos e clubes.',
+  'k-viagens':'Passagens, hotéis e passeios de viagem.', 'k-presentes':'Presentes e doações.',
+  'k-impostos':'DAS do Simples, ISS, IRPJ, CSLL e outras guias de imposto da empresa.',
+  'k-equipe':'Salário dos funcionários. Use Ajustes › Equipe e salários para pagar a folha.',
+  'k-encargos':'FGTS, INSS patronal, férias, 13º e rescisões.', 'k-beneficios':'Vale-transporte, vale-refeição e plano de saúde da equipe.',
+  'k-prestadores':'Autônomos, freelancers e serviços avulsos pagos com recibo ou nota.', 'k-contador':'Honorários do escritório de contabilidade.',
+  'k-materiais':'Insumos, materiais de uso diário e fornecedores.', 'k-espaco':'Aluguel, condomínio e IPTU da sala, loja ou consultório.',
+  'k-contas-emp':'Luz, água, internet e telefone do local de trabalho.', 'k-equipamentos':'Compra e conserto de aparelhos, móveis e computadores.',
+  'k-marketing':'Anúncios, redes sociais, site e material gráfico.', 'k-sistemas':'Softwares, agenda on-line, prontuário e assinaturas da empresa.',
+  'k-tarifas':'Tarifas do banco, taxa da maquininha e anuidade de cartão.', 'k-cursos-emp':'Cursos, congressos e livros da profissão.',
+  'k-deslocamento':'Combustível, Uber, pedágio e estacionamento a trabalho.', 'k-outros-d':'O que não se encaixa nas outras.',
+  'k-salario':'Salário, pró-labore recebido de outra empresa, bolsa.', 'k-rendimentos':'Juros, dividendos e rendimento de investimentos.',
+  'k-faturamento':'O que os clientes pagam pelos serviços ou produtos.', 'k-outros-r':'Reembolsos, vendas de coisas usadas e outras entradas.'
+};
+const descCat = k => k ? (k.desc != null && k.desc !== '' ? k.desc : DESC_CAT[k.id] || '') : '';
+async function atualizarCategorias(){
+  if ((cfg.catsVer || 1) >= 2) return;
+  const novas = CATS_EMPRESA_2().filter(k => !CATS.has(k.id));
+  const renomear = [];
+  const eq = CATS.get('k-equipe'); if (eq && eq.nome === 'Equipe e serviços') renomear.push(Object.assign({}, eq, { nome:'Salários da equipe' }));
+  const tf = CATS.get('k-tarifas'); if (tf && tf.nome === 'Tarifas bancárias') renomear.push(Object.assign({}, tf, { nome:'Tarifas bancárias e maquininha' }));
+  if (novas.length || renomear.length) await Store.put('categorias', novas.concat(renomear));
+  cfg.catsVer = 2; await salvarCfg(); await carregar();
+}
+
 async function semear(){
   const contas = [
     { id:'c-pessoal', nome:'Conta pessoal', tipo:'corrente', ctx:'pessoal', saldoInicial:0 },
@@ -126,24 +165,24 @@ async function semear(){
     { id:'c-empresa', nome:'Conta da empresa', tipo:'corrente', ctx:'empresa', saldoInicial:0 },
     { id:'c-reserva-emp', nome:'Reserva da empresa', tipo:'investimento', ctx:'empresa', saldoInicial:0 }
   ];
-  const cat = (id, nome, tipo, ctx, grupo) => ({ id:'k-' + id, nome, tipo, ctx, grupo: grupo || 'essencial' });
-  const categorias = [
+  const categorias = CATS_EMPRESA_2().concat([
     cat('moradia', 'Moradia', 'despesa', 'pessoal'), cat('mercado', 'Mercado', 'despesa', 'pessoal'),
     cat('casa', 'Luz, água e internet', 'despesa', 'pessoal'), cat('transporte', 'Transporte', 'despesa', 'pessoal'),
     cat('saude', 'Saúde', 'despesa', 'pessoal'), cat('educacao', 'Educação', 'despesa', 'pessoal'),
     cat('restaurantes', 'Restaurantes', 'despesa', 'pessoal', 'estilo'), cat('lazer', 'Lazer', 'despesa', 'pessoal', 'estilo'),
     cat('compras', 'Compras', 'despesa', 'pessoal', 'estilo'), cat('assinaturas', 'Assinaturas', 'despesa', 'pessoal', 'estilo'),
     cat('viagens', 'Viagens', 'despesa', 'pessoal', 'estilo'), cat('presentes', 'Presentes', 'despesa', 'pessoal', 'estilo'),
-    cat('impostos', 'Impostos', 'despesa', 'empresa'), cat('equipe', 'Equipe e serviços', 'despesa', 'empresa'),
+    cat('impostos', 'Impostos', 'despesa', 'empresa'), cat('equipe', 'Salários da equipe', 'despesa', 'empresa'),
     cat('materiais', 'Materiais e fornecedores', 'despesa', 'empresa'), cat('espaco', 'Aluguel e espaço', 'despesa', 'empresa'),
     cat('marketing', 'Marketing', 'despesa', 'empresa'), cat('sistemas', 'Sistemas e assinaturas', 'despesa', 'empresa'),
-    cat('tarifas', 'Tarifas bancárias', 'despesa', 'ambos'), cat('outros-d', 'Outras despesas', 'despesa', 'ambos', 'estilo'),
+    cat('tarifas', 'Tarifas bancárias e maquininha', 'despesa', 'ambos'), cat('outros-d', 'Outras despesas', 'despesa', 'ambos', 'estilo'),
     cat('salario', 'Salário', 'receita', 'pessoal'), cat('rendimentos', 'Rendimentos', 'receita', 'ambos'),
     cat('faturamento', 'Faturamento', 'receita', 'empresa'), cat('outros-r', 'Outras receitas', 'receita', 'ambos')
-  ];
+  ]);
   const metas = [{ id:'m-reserva', nome:'Reserva de emergência', tipo:'reserva', conta:'c-reserva', alvo:null, prazo:'' }];
   await Store.put('contas', contas); await Store.put('categorias', categorias); await Store.put('metas', metas);
   await Store.setKv('semeado', 1);
+  await Store.setKv('cfg', Object.assign(CFG_PADRAO(), { catsVer:2 }));
 }
 
 // ---------- money rules ----------
@@ -607,6 +646,20 @@ async function renderInicio(){
     }).join('')}</ul>`;
   }
 
+  // payroll of the month
+  const eqp = ctx === 'pessoal' ? [] : equipeAtiva();
+  if (eqp.length) {
+    const pend = eqp.filter(f => !pagoNoMes(f, m)).sort((a, b) => a.dia - b.dia);
+    h += `<p class="sectionlabel">Salários do mês</p>`;
+    if (!pend.length) h += `<p class="estado" style="margin:0 4px 12px">${ICON.ok} Folha de ${MESES[+m.slice(5) - 1]} paga</p>`;
+    else h += `<ul class="lista">${pend.map(f => {
+      const venc = diaNoMes(m, f.dia), atras = venc < hoje();
+      return `<li><button class="it" type="button" data-act="${act(() => pagarFunc(f, m))}"><span class="tx"><b>${esc(f.nome)}</b>
+        <small><span class="estado">${atras ? ICON.alerta + ' Atrasado' : ICON.relogio + ' Paga'} ${dataCurta(venc)}</span></small></span>
+        <span class="vl">${fmt(custoFunc(f))}</span></button></li>`; }).join('')}
+      ${pend.length > 1 ? `<li><button class="it" type="button" data-act="${act(() => pagarTodos(pend, m))}"><span class="tx"><b class="pos">Pagar todos</b></span><span class="vl">${fmt(pend.reduce((a, f) => a + custoFunc(f), 0))}</span></button></li>` : ''}</ul>`;
+  }
+
   // cards
   const cartoes = cs.filter(c => c.tipo === 'cartao');
   if (cartoes.length) {
@@ -802,6 +855,103 @@ function renderRelatorios(){
   graficoLinha($('gPat'), meses.map((x, i) => ({ rotulo:mesCurto(x), titulo:'Fim de ' + nomeMes(x), v:pat[i] })), { nome:'Patrimônio', eixo:fmtEixo, valor:v => fmtEixo(v) });
 }
 
+
+// ---------- team and payroll (company) ----------
+const equipeAtiva = () => (cfg.equipe || []).filter(f => f.ativo !== false);
+const encargosDe = f => Math.round(f.salario * (f.encargos || 0) / 100);
+const custoFunc = f => f.salario + (f.beneficios || 0) + encargosDe(f);
+const pagoNoMes = (f, m) => S.lancs.find(l => l.func === f.id && l.folha === m && l.categoria === 'k-equipe');
+const contaFolha = f => (conta(f.conta) && !conta(f.conta).arquivada ? f.conta : (contaPadrao('empresa') || {}).id);
+function renderEquipe(){
+  const fs = (cfg.equipe || []).slice().sort((a, b) => (a.ativo === false) - (b.ativo === false) || a.nome.localeCompare(b.nome));
+  const at = equipeAtiva(), m = mesAtual();
+  let h = `<p class="lbl" style="margin:0 0 8px">Cadastre quem trabalha na empresa. Todo mês o app lembra no Início e lança salário, benefícios e encargos de uma vez.</p>`;
+  if (at.length) {
+    const sal = at.reduce((a, f) => a + f.salario, 0), ben = at.reduce((a, f) => a + (f.beneficios || 0), 0), enc = at.reduce((a, f) => a + encargosDe(f), 0);
+    const pend = at.filter(f => !pagoNoMes(f, m));
+    h += `<div class="card"><div class="lbl">Custo da equipe por mês</div><div class="hero num">${fmt(sal + ben + enc)}</div>
+      <div class="linha2"><span class="lbl">Salários</span><b class="num">${fmt(sal)}</b></div>
+      <div class="linha2"><span class="lbl">Benefícios</span><b class="num">${fmt(ben)}</b></div>
+      <div class="linha2"><span class="lbl">Encargos</span><b class="num">${fmt(enc)}</b></div>
+      ${pend.length ? `<button class="btn primary full" type="button" data-act="${act(() => pagarTodos(pend, m))}">Pagar ${pend.length === at.length ? 'a folha' : 'os que faltam'} de ${MESES[+m.slice(5) - 1]} · ${fmt(pend.reduce((a, f) => a + custoFunc(f), 0))}</button>`
+        : `<p class="estado" style="margin:10px 0 0">${ICON.ok} Folha de ${MESES[+m.slice(5) - 1]} paga</p>`}</div>`;
+  }
+  if (fs.length) h += `<p class="sectionlabel">Funcionários</p><ul class="lista">${fs.map(f => {
+    const pg = pagoNoMes(f, m);
+    const sub = f.ativo === false ? 'Desligado' : [f.cargo, pg ? `Pago em ${dataCurta(pg.data)}` : `Paga dia ${f.dia}`].filter(Boolean).join(' · ');
+    return `<li><button class="it" type="button" data-act="${act(() => f.ativo === false || pg ? editarFuncionario(f.id) : pagarFunc(f, m))}">
+      <span class="tx"><b>${esc(f.nome)}</b><small>${esc(sub)}</small></span><span class="vl">${fmt(custoFunc(f))}</span></button></li>`; }).join('')}</ul>
+    <p class="lbl" style="margin:-6px 4px 12px">Toque em quem ainda não recebeu para pagar. Para mudar os dados, use Editar.</p>`;
+  h += `<button class="btn full" type="button" data-act="${act(() => editarFuncionario(null))}">Novo funcionário</button>`;
+  if (fs.length) h += `<button class="btn full" type="button" data-act="${act(escolherParaEditar)}">Editar funcionário</button>`;
+  $('sub').innerHTML = h;
+}
+async function escolherParaEditar(){
+  const fs = (cfg.equipe || []).slice().sort((a, b) => a.nome.localeCompare(b.nome));
+  const id = await perguntar('Editar quem?', fs.map(f => ({ rotulo:f.nome, valor:f.id })).concat([{ rotulo:'Cancelar', valor:'' }]));
+  if (id) editarFuncionario(id);
+}
+function editarFuncionario(id){
+  const f = id ? (cfg.equipe || []).find(x => x.id === id) : null;
+  const v = f ? Object.assign({}, f, { ativo: f.ativo === false ? 'nao' : 'sim' }) : { nome:'', cargo:'', salario:null, beneficios:null, encargos:8, dia:5, conta:(contaPadrao('empresa') || {}).id, ativo:'sim' };
+  abrirForm({ titulo: f ? 'Editar funcionário' : 'Novo funcionário', valores:v,
+    campos:[
+      { id:'nome', rotulo:'Nome', tipo:'texto', obrigatorio:true, placeholder:'Ex.: Maria' },
+      { id:'cargo', rotulo:'Função', tipo:'texto', placeholder:'Ex.: Secretária' },
+      { id:'salario', rotulo:'Salário pago por mês', tipo:'valor', obrigatorio:true, positivo:true, grande:true, ajuda: () => 'O valor que sai da conta para o funcionário.' },
+      { id:'beneficios', rotulo:'Benefícios por mês', tipo:'valor', bloco:1, ajuda: () => 'Vale-transporte, vale-refeição, plano de saúde. Deixe vazio se não paga.' },
+      { id:'encargos', rotulo:'Encargos (% do salário)', tipo:'inteiro', min:0, max:100, bloco:1,
+        ajuda: w => `FGTS é 8%. Empresa fora do Simples, ou do Anexo IV, também paga cerca de 20% de INSS: use 28. Confirme com o contador.${w.salario > 0 ? ` Dá ${fmt(Math.round(w.salario * (w.encargos || 0) / 100))} por mês.` : ''}` },
+      { id:'dia', rotulo:'Dia do pagamento', tipo:'inteiro', min:1, max:31, obrigatorio:true, bloco:2, ajuda: () => 'A lei pede até o 5º dia útil do mês.' },
+      { id:'conta', rotulo:'Sai da conta', tipo:'lista', bloco:2, opcoes: () => opcoesContas(c => c.ctx === 'empresa' && c.tipo !== 'cartao' && c.tipo !== 'investimento') },
+      { id:'ativo', rotulo:'Situação', tipo:'lista', bloco:2, opcoes:[['sim', 'Trabalhando'], ['nao', 'Desligado']] }
+    ],
+    salvar: async w => {
+      const rec = Object.assign({}, f || { id:novoId() }, { nome:w.nome.trim(), cargo:(w.cargo || '').trim(), salario:w.salario, beneficios:w.beneficios || 0,
+        encargos:Math.min(100, Math.max(0, w.encargos || 0)), dia:Math.min(31, Math.max(1, w.dia || 5)), conta:w.conta, ativo:w.ativo !== 'nao' });
+      cfg.equipe = (cfg.equipe || []).filter(x => x.id !== rec.id).concat([rec]);
+      await salvarCfg(); return 'Funcionário salvo';
+    },
+    apagar: f ? async () => {
+      if (S.lancs.some(l => l.func === f.id)) { await perguntar(`${f.nome} já tem pagamentos lançados. Para tirar da lista, mude a situação para Desligado.`, [{ rotulo:'Entendi', valor:true, tipo:'primary' }]); return false; }
+      if (!await confirmar(`Apagar ${f.nome}?`)) return false;
+      cfg.equipe = cfg.equipe.filter(x => x.id !== f.id); await salvarCfg(); toast('Apagado'); return true;
+    } : null });
+}
+// the launches one payment makes: salary, benefits and charges, each in its own category
+function lancsFolha(f, m, sal, ben, enc, data, contaId){
+  const base = { tipo:'despesa', conta:contaId, destino:'', data, fatura:'', nota:'', fixa:'', grupo:'', parcela:0, parcelas:1, func:f.id, folha:m };
+  const t = Date.now(), out = [];
+  if (sal > 0) out.push(Object.assign({}, base, { id:novoId(), criado:t, valor:sal, categoria:'k-equipe', descricao:`Salário: ${f.nome}` }));
+  if (ben > 0) out.push(Object.assign({}, base, { id:novoId(), criado:t + 1, valor:ben, categoria:CATS.has('k-beneficios') ? 'k-beneficios' : 'k-equipe', descricao:`Benefícios: ${f.nome}` }));
+  if (enc > 0) out.push(Object.assign({}, base, { id:novoId(), criado:t + 2, valor:enc, categoria:CATS.has('k-encargos') ? 'k-encargos' : 'k-equipe', descricao:`Encargos: ${f.nome}` }));
+  return out;
+}
+function pagarFunc(f, m){
+  abrirForm({ titulo:`Pagar ${f.nome}`, valores:{ salario:f.salario, beneficios:f.beneficios || null, encargos:encargosDe(f) || null, data:hoje(), conta:contaFolha(f) },
+    aviso:`Folha de ${MESES[+m.slice(5) - 1]}. Ajuste os valores se este mês foi diferente (horas extras, faltas, férias).`,
+    campos:[
+      { id:'salario', rotulo:'Salário', tipo:'valor', obrigatorio:true, positivo:true, grande:true },
+      { id:'beneficios', rotulo:'Benefícios', tipo:'valor', bloco:1 },
+      { id:'encargos', rotulo:'Encargos (FGTS e outros)', tipo:'valor', bloco:1, ajuda: () => 'Lançado agora para o custo do mês ficar certo, mesmo que a guia seja paga depois.' },
+      { id:'data', rotulo:'Data', tipo:'data', obrigatorio:true, bloco:2 },
+      { id:'conta', rotulo:'Sai da conta', tipo:'lista', bloco:2, opcoes: () => opcoesContas(c => c.ctx === 'empresa' && c.tipo !== 'cartao' && c.tipo !== 'investimento') }
+    ],
+    salvar: async w => {
+      if (!conta(w.conta)) { toast('Escolha a conta.'); return false; }
+      await gravar('lancs', lancsFolha(f, m, w.salario, w.beneficios || 0, w.encargos || 0, w.data, w.conta));
+      return `${f.nome}: pagamento lançado`;
+    } });
+}
+async function pagarTodos(fs, m){
+  const total = fs.reduce((a, f) => a + custoFunc(f), 0);
+  const ok = await perguntar(`Lançar a folha de ${MESES[+m.slice(5) - 1]} de ${fs.length} ${fs.length > 1 ? 'pessoas' : 'pessoa'}? Total ${fmt(total)}: salários, benefícios e encargos, com data de hoje.`,
+    [{ rotulo:'Lançar folha', valor:true, tipo:'primary' }, { rotulo:'Cancelar', valor:false }]);
+  if (!ok) return;
+  await gravar('lancs', fs.flatMap(f => lancsFolha(f, m, f.salario, f.beneficios || 0, encargosDe(f), hoje(), contaFolha(f))));
+  toast('Folha lançada'); rerender();
+}
+
 // ---------- voice: understand a spoken launch and fill the form ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const NUMS = { zero:0, um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10, onze:11, doze:12, treze:13,
@@ -829,8 +979,16 @@ const DICAS_CAT = [
   [/\b(curso|livro|escola|faculdade|mensalidade|apostila|ingles)/, 'k-educacao'],
   [/\b(viagem|hotel|passagem|aereo|airbnb|pousada)/, 'k-viagens'],
   [/\b(presente)/, 'k-presentes'],
-  [/\b(imposto|das\b|simples|inss|iss\b|darf|irpj|csll)/, 'k-impostos'],
-  [/\b(funcionari|secretaria|contador|contabilidade|folha|prestador|freela)/, 'k-equipe'],
+  [/\b(fgts|inss|ferias|13o|decimo terceiro|rescisao|encargo)/, 'k-encargos'],
+  [/\b(vale.?transporte|vale.?refeicao|vale.?alimentacao|beneficio)/, 'k-beneficios'],
+  [/\b(imposto|das\b|simples|iss\b|darf|irpj|csll|guia)/, 'k-impostos'],
+  [/\b(contador|contabilidade)/, 'k-contador'],
+  [/\b(freela|freelancer|prestador|autonomo|diarista|faxina|recibo)/, 'k-prestadores'],
+  [/\b(funcionari|secretaria|recepcionista|auxiliar|salario|folha)/, 'k-equipe'],
+  [/\b(equipamento|conserto|manutencao|computador|notebook|impressora|cadeira)/, 'k-equipamentos'],
+  [/\b(congresso|curso|livro|jornada|simposio)/, 'k-cursos-emp'],
+  [/\b(uber|99|taxi|gasolina|combustivel|estacionamento|pedagio)/, 'k-deslocamento'],
+  [/\b(luz|agua|internet|energia|telefone)/, 'k-contas-emp'],
   [/\b(material|materiais|insumo|fornecedor|estoque)/, 'k-materiais'],
   [/\b(aluguel da sala|aluguel do consultorio|sala|consultorio)/, 'k-espaco'],
   [/\b(marketing|anuncio|trafego|instagram|propaganda|social media)/, 'k-marketing'],
@@ -886,7 +1044,9 @@ function interpretar(texto){
   tira(/\br\$|\breais\b|\breal\b|\bcentavos\b/);
 
   // accounts said by name or by kind (card, cash, company...)
-  const ehEmpresa = tem(RX_EMPRESA);
+  const semAcento = t => t.toLowerCase().split('').map(ch => ch.normalize('NFD')[0]).join('');
+  const fun = (cfg.equipe || []).find(f => semAcento(f.nome).split(/[^a-z0-9]+/).some(t => t.length >= 3 && new RegExp(`\\b${t}\\b`).test(n)));
+  const ehEmpresa = tem(RX_EMPRESA) || !!fun;
   function acharConta(trecho, filtro){
     let melhor = null, nota = 0, achados = [];
     for (const c of ativas()) {
@@ -963,6 +1123,9 @@ function interpretar(texto){
       if (kn.split(/[^a-z0-9]+/).some(t => t.length >= 4 && new RegExp(`\\b${t}`).test(n))) { v.categoria = k.id; break; }
     }
   }
+
+  if (fun && v.tipo === 'despesa' && !v.categoria) v.categoria = 'k-equipe';
+  if (fun && v.tipo === 'despesa' && v.categoria === 'k-equipe') { v.func = fun.id; if (!v.valor) v.valor = fun.salario; }
 
   // what is left becomes the description
   if (!v.descricao) {
@@ -1238,6 +1401,7 @@ function camposLanc(novo){
     { id:'destino', rotulo:'Foi para (conta)', tipo:'lista', bloco:1, mostrar: v => v.tipo === 'transferencia',
       opcoes: v => opcoesContas(c => c.id !== v.conta) },
     { id:'categoria', rotulo:'Categoria', tipo:'lista', bloco:1, mostrar: v => v.tipo !== 'transferencia', rotuloDe: v => v.tipo === 'receita' ? 'Veio de (fonte)' : 'Foi para (categoria)',
+      ajuda: v => descCat(CATS.get(v.categoria)),
       opcoes: v => { const cx = (conta(v.conta) || {}).ctx; return S.categorias.filter(k => k.tipo === (v.tipo === 'receita' ? 'receita' : 'despesa') && (k.ctx === 'ambos' || k.ctx === cx)).sort((a, b) => a.nome.localeCompare(b.nome)).map(k => [k.id, k.nome]); } },
     { id:'data', rotulo:'Data', tipo:'data', bloco:1, obrigatorio:true,
       ajuda: v => ehCartao(v) && v.tipo !== 'transferencia' && /^\d{4}-\d{2}-\d{2}$/.test(v.data || '') ? (() => { const c = conta(v.conta), f = faturaDe(c, v.data); return `Entra na fatura de ${nomeMes(f)} (vence ${dataBr(diaNoMes(f, c.vencimento || 10))}).`; })() : '' },
@@ -1271,6 +1435,7 @@ async function salvarLanc(v, antigo){
   if (!v.descricao) v.descricao = v.tipo === 'transferencia' ? '' : ((CATS.get(v.categoria) || {}).nome || '');
   const base = { id:v.id, tipo:v.tipo, valor:v.valor, descricao:v.descricao.trim(), conta:v.conta, destino:v.destino, categoria:v.categoria,
     data:v.data, fatura:v.fatura, nota:(v.nota || '').trim(), fixa:v.fixa || '', grupo:v.grupo || '', parcela:v.parcela || 0, parcelas:v.parcelas || 1 };
+  if (v.func && v.categoria === 'k-equipe') { base.func = v.func; base.folha = v.folha || v.data.slice(0, 7); }
   if (antigo) {
     await gravar('lancs', [Object.assign({}, antigo, base, { alterado:Date.now() })]);
     return 'Salvo';
@@ -1344,6 +1509,8 @@ function renderAjustes(){
     ${linhaAjuste('Categorias', `${S.categorias.length}`, () => abrir('sub', 'Categorias', renderCategorias))}
     ${linhaAjuste('Orçamento do mês', '', () => abrir('sub', 'Orçamento', renderOrcamento))}
     ${linhaAjuste('Contas fixas', `${S.fixas.length}`, () => abrir('sub', 'Contas fixas', renderFixas))}</div>
+    <p class="sectionlabel">Empresa</p><div class="grupo">
+    ${linhaAjuste('Equipe e salários', `${equipeAtiva().length}`, () => abrir('sub', 'Equipe e salários', renderEquipe))}</div>
     <p class="sectionlabel">Guardar</p><div class="grupo">
     ${linhaAjuste('Divisão da renda', `${r.essencial}/${r.estilo}/${r.investir}`, abrirRegra)}</div>
     <p class="sectionlabel">Cópia de segurança</p><div class="grupo">
@@ -1418,26 +1585,30 @@ function editarConta(id){
 
 // categories
 function renderCategorias(){
-  let h = '';
-  for (const [tipo, nome] of [['despesa', 'Despesas'], ['receita', 'Receitas']]) {
-    const ks = S.categorias.filter(k => k.tipo === tipo).sort((a, b) => a.nome.localeCompare(b.nome));
+  let h = '<p class="lbl" style="margin:0 0 8px">Toque numa categoria para mudar o nome ou o que entra nela.</p>';
+  const grupos = [['Despesas pessoais', k => k.tipo === 'despesa' && k.ctx === 'pessoal'], ['Despesas da empresa', k => k.tipo === 'despesa' && k.ctx === 'empresa'],
+    ['Despesas dos dois', k => k.tipo === 'despesa' && k.ctx === 'ambos'], ['Receitas', k => k.tipo === 'receita']];
+  for (const [nome, filtro] of grupos) {
+    const ks = S.categorias.filter(filtro).sort((a, b) => a.nome.localeCompare(b.nome));
+    if (!ks.length) continue;
     h += `<p class="sectionlabel">${nome}</p><ul class="lista">${ks.map(k => `<li><button class="it" type="button" data-act="${act(() => editarCategoria(k.id))}">
-      <span class="tx"><b>${esc(k.nome)}</b><small>${ROTULO_CTX[k.ctx]}${tipo === 'despesa' ? ' · ' + (k.grupo === 'estilo' ? 'Estilo de vida' : 'Essencial') : ''}</small></span></button></li>`).join('')}</ul>`;
+      <span class="tx"><b>${esc(k.nome)}</b><small class="quebra">${esc(descCat(k) || (k.tipo === 'despesa' ? (k.grupo === 'estilo' ? 'Estilo de vida' : 'Essencial') : ROTULO_CTX[k.ctx]))}</small></span></button></li>`).join('')}</ul>`;
   }
   h += `<button class="btn full" type="button" data-act="${act(() => editarCategoria(null))}">Nova categoria</button>`;
   $('sub').innerHTML = h;
 }
 function editarCategoria(id){
   const k = id ? CATS.get(id) : null;
-  abrirForm({ titulo: k ? 'Editar categoria' : 'Nova categoria', valores: k ? Object.assign({}, k) : { nome:'', tipo:'despesa', ctx:'pessoal', grupo:'essencial' },
+  abrirForm({ titulo: k ? 'Editar categoria' : 'Nova categoria', valores: k ? Object.assign({}, k, { desc:descCat(k) }) : { nome:'', desc:'', tipo:'despesa', ctx:'pessoal', grupo:'essencial' },
     campos:[
       { id:'nome', rotulo:'Nome', tipo:'texto', obrigatorio:true },
+      { id:'desc', rotulo:'O que entra aqui', tipo:'texto', placeholder:'Ex.: luz, água e internet da sala', ajuda: () => 'Aparece embaixo da categoria quando você lança.' },
       { id:'tipo', rotulo:'Tipo', tipo:'seg', opcoes:[['despesa', 'Despesa'], ['receita', 'Receita']] },
       { id:'ctx', rotulo:'Usada em', tipo:'lista', opcoes:[['pessoal', 'Pessoal'], ['empresa', 'Empresa'], ['ambos', 'Pessoal e empresa']] },
       { id:'grupo', rotulo:'Na divisão da renda', tipo:'lista', mostrar: v => v.tipo === 'despesa', opcoes:[['essencial', 'Essencial'], ['estilo', 'Estilo de vida']],
         ajuda: () => 'Essencial é o que você não consegue cortar de um mês para o outro. Define o tamanho da reserva de emergência.' }
     ],
-    salvar: async v => { await gravar('categorias', [Object.assign({}, k || { id:novoId() }, { nome:v.nome.trim(), tipo:v.tipo, ctx:v.ctx, grupo:v.grupo || 'essencial' })]); return 'Categoria salva'; },
+    salvar: async v => { await gravar('categorias', [Object.assign({}, k || { id:novoId() }, { nome:v.nome.trim(), desc:(v.desc || '').trim(), tipo:v.tipo, ctx:v.ctx, grupo:v.grupo || 'essencial' })]); return 'Categoria salva'; },
     apagar: k ? async () => {
       if (S.lancs.some(l => l.categoria === k.id) || S.fixas.some(f => f.categoria === k.id)) { await perguntar('Essa categoria já foi usada em lançamentos ou contas fixas, então fica. Você pode renomeá-la.', [{ rotulo:'Entendi', valor:true, tipo:'primary' }]); return false; }
       if (!await confirmar(`Apagar a categoria "${k.nome}"?`)) return false;
@@ -1567,6 +1738,7 @@ function aplicarTema(){
   const ok = await Store.open();
   if (!(await Store.getKv('semeado'))) await semear();
   await carregar();
+  await atualizarCategorias();
   irTab('inicio');
   if (!ok) toast('Este navegador não deixa guardar dados. O que você fizer some ao fechar.');
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});

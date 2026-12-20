@@ -4,6 +4,7 @@ A versão segue MAIOR.MENOR.CORREÇÃO: MENOR sobe a cada leva de funções nova
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 1.3.0 | 20/12/2026 | Equipe e salários: cadastro de funcionários, lembrete no Início e pagamento da folha (salário, benefícios e encargos de uma vez ou um por um); categorias da empresa mais detalhadas (encargos, benefícios, prestadores, contador, contas da sala, equipamentos, cursos, deslocamento); cada categoria mostra o que entra nela; voz reconhece o nome dos funcionários |
 | 1.2.1 | 20/12/2026 | Voz não trava mais: no app instalado no iPhone usa o ditado do teclado; se o microfone do app não responder em 5 segundos, o app desiste sozinho e passa a usar o ditado; Return no campo preenche o lançamento |
 | 1.2.0 | 19/12/2026 | Visual novo: painel verde de resumo no Início e no Guardar (disponível, entrou, saiu, sobrou e meta de investir), ícone de direção do dinheiro em cada lançamento, títulos de seção maiores e cartões com sombra leve |
 | 1.1.0 | 19/12/2026 | Lançamento por voz (fala ou ditado, você confere antes de salvar); cada lançamento mostra de onde saiu e para onde foi; gráfico "De onde veio, para onde foi" no Início e nos Relatórios, com tabela |

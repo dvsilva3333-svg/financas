@@ -213,3 +213,4 @@ dialog p{margin:0 0 16px}
 .ic.inv{color:var(--s3);background:color-mix(in srgb, var(--s3) 16%, transparent)}
 .ic.tr{color:var(--muted);background:var(--field)}
 .lista .it:has(.ic){padding-left:12px}
+.lista .tx small.quebra{white-space:normal}
