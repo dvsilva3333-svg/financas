@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 const DB_NAME = 'financas';
 const DAY = 86400000;
 
@@ -518,6 +518,7 @@ function irTab(t){
   window.scrollTo(0, 0);
 }
 function abrir(view, titulo, render){
+  if (reconhecedor) reconhecedor.parar(true);
   pilha.push({ view, titulo, render });
   history.pushState({ n:pilha.length }, '');
   mostrarTopo();
@@ -536,6 +537,7 @@ function mostrarTopo(){
 }
 let depoisDeVoltar = null;
 addEventListener('popstate', () => {
+  if (reconhecedor) reconhecedor.parar(true);
   if (pilha.length) pilha.pop();
   mostrarTopo();
   if (depoisDeVoltar) { const f = depoisDeVoltar; depoisDeVoltar = null; setTimeout(f, 50); }
@@ -977,50 +979,89 @@ function interpretar(texto){
 }
 
 let reconhecedor = null;
+// iPhone apps added to the Home Screen often get a speech engine that never answers: there, use the keyboard's dictation.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const NA_TELA = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+const usarMicApp = () => !!SR && !(IOS && NA_TELA) && localStorage.getItem('financas-voz') !== 'teclado';
 function abrirVoz(){ abrir('sub', 'Falar um lançamento', renderVoz); }
 function renderVoz(){
   const exemplos = ['Gastei 45 reais no mercado com o cartão', 'Recebi 3 mil de salário', 'Comprei um fone de 900 em 3 vezes no cartão',
     'Tirei 10 mil da empresa para a conta pessoal', 'Guardei 500 na reserva', 'Paguei 120 de luz ontem'];
-  $('sub').innerHTML = `${SR ? `<div class="micbox"><button class="mic" id="micBtn" type="button" aria-label="Começar a ouvir">${ICON.mic}</button>
-      <p class="lbl" id="micEstado" role="status">Toque no microfone e fale</p></div>`
-    : `<p class="dica">Toque no campo abaixo e use o microfone do teclado para ditar.</p>`}
-    <div class="grupo"><label class="campo" for="vozTxt"><span>O que você disse</span><textarea id="vozTxt" placeholder="Ex.: gastei 45 no mercado com o cartão"></textarea></label></div>
+  const mic = usarMicApp();
+  $('sub').innerHTML = `<div class="micbox"><button class="mic" id="micBtn" type="button" aria-label="${mic ? 'Começar a ouvir' : 'Ditar pelo teclado'}">${ICON.mic}</button>
+      <p class="lbl" id="micEstado" role="status">${mic ? 'Toque no microfone e fale' : 'Toque no microfone, depois no microfone do teclado, e fale'}</p></div>
+    <div class="grupo"><label class="campo" for="vozTxt"><span>O que você disse</span><textarea id="vozTxt" enterkeyhint="done" placeholder="Ex.: gastei 45 no mercado com o cartão"></textarea></label></div>
     <button class="btn primary full" id="vozOk" type="button">Preencher lançamento</button>
     <p class="sectionlabel">Exemplos</p><ul class="lista">${exemplos.map(e => `<li><button class="it" type="button" data-act="${act(() => { $('vozTxt').value = e; })}"><span class="tx"><small>“${esc(e)}”</small></span></button></li>`).join('')}</ul>
-    <p class="lbl">Você confere tudo antes de salvar. ${SR ? 'A fala é transcrita pelo reconhecimento de voz do aparelho, o mesmo do ditado do teclado.' : ''}</p>`;
+    <p class="lbl">Você confere tudo antes de salvar. A fala é transcrita pelo reconhecimento de voz do aparelho.</p>`;
   $('vozOk').onclick = () => preencherPorVoz($('vozTxt').value);
-  if (SR) $('micBtn').onclick = alternarMic;
+  $('vozTxt').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); preencherPorVoz($('vozTxt').value); } };
+  $('micBtn').onclick = mic ? alternarMic : ditarTeclado;
+}
+function ditarTeclado(){
+  const t = $('vozTxt'); t.focus();
+  $('micEstado').textContent = 'Agora toque no microfone do teclado, fale e toque em Preencher lançamento.';
 }
 function preencherPorVoz(txt){
+  if (reconhecedor) reconhecedor.parar(true);
   if (!txt.trim()) { toast('Fale ou digite o lançamento primeiro.'); return; }
-  const v = interpretar(txt);
+  let v;
+  try { v = interpretar(txt); } catch(e) { v = { tipo:'despesa', descricao:cap(txt.trim()).slice(0, 60) }; }
   const faltou = [v.valor ? '' : 'o valor', v.tipo === 'transferencia' && !v.destino ? 'para onde foi' : ''].filter(Boolean);
   novoLanc(v, `Você disse: “${txt.trim()}”. ${faltou.length ? `Não entendi ${faltou.join(' nem ')}: complete abaixo.` : 'Confira e salve.'}`);
 }
 function alternarMic(){
+  if (reconhecedor) { reconhecedor.parar(false); return; }
   const btn = $('micBtn'), est = $('micEstado');
-  if (reconhecedor) { reconhecedor.stop(); return; }
-  const r = new SR();
+  let r;
+  try { r = new SR(); } catch(e) { falhouMic('Não consegui ligar o microfone do app.'); return; }
   r.lang = 'pt-BR'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  let texto = '', erro = '';
-  r.onresult = e => { texto = [...e.results].map(x => x[0].transcript).join(' '); const t = $('vozTxt'); if (t) t.value = texto; };
-  r.onerror = e => { erro = e.error; };
-  r.onend = () => {
-    reconhecedor = null;
-    if (!$('micBtn')) return;
-    btn.classList.remove('on'); btn.setAttribute('aria-label', 'Começar a ouvir');
-    if (erro && erro !== 'aborted') {
-      est.textContent = erro === 'not-allowed' || erro === 'service-not-allowed' ? 'O microfone foi bloqueado. Libere nas configurações do navegador ou use o ditado do teclado.'
-        : erro === 'no-speech' ? 'Não ouvi nada. Toque e fale de novo.' : 'Não consegui ouvir agora. Use o ditado do teclado no campo abaixo.';
+  let texto = '', erro = '', ouviu = false, acabou = false, parando = false;
+  const timers = [];
+  const depois = (ms, fn) => timers.push(setTimeout(fn, ms));
+  // runs once, whether the engine ends by itself, errors, or never answers
+  const fim = () => {
+    if (acabou) return;
+    acabou = true; timers.forEach(clearTimeout); reconhecedor = null;
+    document.removeEventListener('visibilitychange', aoSair);
+    try { r.onresult = r.onerror = r.onend = r.onstart = r.onaudiostart = null; } catch(e) {}
+    const b = $('micBtn'), e2 = $('micEstado');
+    if (!b) return;
+    b.classList.remove('on'); b.setAttribute('aria-label', 'Começar a ouvir');
+    if (erro && erro !== 'aborted' && !texto) {
+      if (erro === 'no-speech') { e2.textContent = 'Não ouvi nada. Toque e fale de novo.'; return; }
+      falhouMic(erro === 'not-allowed' ? 'O microfone do app foi bloqueado.' : 'O microfone do app não respondeu.');
       return;
     }
-    est.textContent = texto ? 'Entendi. Preenchendo…' : 'Toque no microfone e fale';
-    if (texto) setTimeout(() => { if ($('micBtn')) preencherPorVoz(texto); }, 500);
+    if (!ouviu && !texto && erro === 'travou') { falhouMic('O microfone do app não respondeu.'); return; }
+    e2.textContent = texto ? 'Entendi. Preenchendo…' : 'Toque no microfone e fale';
+    if (texto && !parando) setTimeout(() => { if ($('micBtn')) preencherPorVoz(texto); }, 400);
   };
-  try { r.start(); } catch(e) { est.textContent = 'Não consegui ligar o microfone. Use o ditado do teclado.'; return; }
-  reconhecedor = r;
+  const forcar = motivo => { if (acabou) return; if (motivo) erro = erro || motivo; try { r.abort(); } catch(e) {} fim(); };
+  const aoSair = () => { if (document.hidden) { parando = true; forcar(); } };
+  r.onstart = r.onaudiostart = () => { ouviu = true; };
+  r.onresult = e => { ouviu = true; texto = [...e.results].map(x => x[0].transcript).join(' ').trim(); const t = $('vozTxt'); if (t) t.value = texto; };
+  r.onerror = e => { erro = e.error || 'erro'; };
+  r.onend = fim;
+  reconhecedor = {
+    // sair = true when leaving the screen: drop what was heard without filling the form
+    parar(sair){ if (sair) parando = true; try { r.stop(); } catch(e) {} depois(1500, () => forcar()); }
+  };
+  try { r.start(); } catch(e) { reconhecedor = null; falhouMic('Não consegui ligar o microfone do app.'); return; }
+  document.addEventListener('visibilitychange', aoSair);
+  depois(5000, () => { if (!ouviu) forcar('travou'); });     // engine never started
+  depois(20000, () => { if (!acabou) reconhecedor && reconhecedor.parar(false); });  // cap on one phrase
   btn.classList.add('on'); btn.setAttribute('aria-label', 'Parar de ouvir');
   est.textContent = 'Ouvindo… toque de novo para parar';
+}
+// the app's own microphone failed: from now on use the keyboard's dictation, which always works on iPhone
+function falhouMic(msg){
+  localStorage.setItem('financas-voz', 'teclado');
+  const b = $('micBtn'), e = $('micEstado');
+  if (!b) return;
+  b.setAttribute('aria-label', 'Ditar pelo teclado'); b.onclick = ditarTeclado;
+  e.textContent = msg + ' Use o microfone do teclado: toque no campo abaixo e fale.';
+  $('vozTxt').focus();
 }
 
 // ---------- where the money came from and where it went ----------
