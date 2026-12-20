@@ -1,7 +1,7 @@
 /* Finanças — service worker: keeps the app working with no internet.
    App files: network first (so updates arrive), saved copy when offline.
    vendor/ and icons/: saved copy first; they only change when VERSION changes. */
-const VERSION = 'financas-v5';
+const VERSION = 'financas-v6';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'

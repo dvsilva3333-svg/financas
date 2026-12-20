@@ -214,3 +214,7 @@ dialog p{margin:0 0 16px}
 .ic.tr{color:var(--muted);background:var(--field)}
 .lista .it:has(.ic){padding-left:12px}
 .lista .tx small.quebra{white-space:normal}
+.acoestopo .btn:last-child{flex:1 1 auto}
+.exemplos{margin:4px 0;padding-left:20px;font-size:16px}
+.exemplos li{margin:4px 0}
+.comeco{border:2px solid var(--accent)}

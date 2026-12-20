@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const DB_NAME = 'financas';
 const DAY = 86400000;
 
@@ -111,6 +111,7 @@ async function carregar(){
   const c = await Store.getKv('cfg');
   cfg = Object.assign(CFG_PADRAO(), c || {});
   cfg.regra = Object.assign(CFG_PADRAO().regra, cfg.regra || {});
+  if (cfg.temEmpresa === false) cfg.ctx = 'pessoal';
 }
 const salvarCfg = () => Store.setKv('cfg', cfg);
 async function gravar(store, recs){ await Store.put(store, recs); await carregar(); }
@@ -373,6 +374,7 @@ document.addEventListener('click', e => {
 });
 
 const ICON = {
+  lapis:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg>',
   entra:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7l-10 10"/><path d="M16 17l-9 0l0 -9"/></svg>',
   sai:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7l-10 10"/><path d="M8 7l9 0l0 9"/></svg>',
   troca:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 17l-18 0"/><path d="M6 10l-3 -3l3 -3"/><path d="M3 7l18 0"/><path d="M18 20l3 -3l-3 -3"/></svg>',
@@ -385,7 +387,9 @@ const ICON = {
   relogio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 7v5l3 3"/></svg>'
 };
 
+const temEmpresa = () => cfg.temEmpresa !== false;
 function segCtx(atual, onChange, opcoes = ['pessoal', 'empresa', 'tudo']){
+  if (!temEmpresa()) return '';
   return `<div class="seg" role="group" aria-label="Qual dinheiro ver">${opcoes.map(o =>
     `<button type="button" aria-pressed="${o === atual}" data-act="${act(() => onChange(o))}">${ROTULO_CTX[o]}</button>`).join('')}</div>`;
 }
@@ -606,7 +610,8 @@ async function renderInicio(){
   const cart = cs.filter(c => c.tipo === 'cartao').reduce((a, c) => a + saldo(c), 0);
   let h = segCtx(ctx, mudarCtx) + await avisoBackup();
 
-  if (!S.lancs.length) h += `<div class="dica"><b>Primeiros passos</b><br>1. Confira suas contas e os saldos de hoje em <a href="#" data-act="${act(() => abrir('sub', 'Contas', renderContas))}">Ajustes › Contas</a>.<br>2. Toque em + para lançar o que entrou e saiu.<br>3. Veja na aba Guardar quanto investir do que você ganha.</div>`;
+  if (!S.lancs.length && !cfg.configurado) h += `<div class="card comeco"><h2>Vamos deixar o app com a sua cara</h2><p class="lbl">Leva 1 minuto: quanto você tem hoje e se usa cartão.</p>
+    <button class="btn primary full" type="button" data-act="${act(abrirBoasVindas)}">Começar</button></div>`;
 
   const entrou = renda(f), saiu = f.despesas + f.saidas, sobra = entrou - saiu, mesNome = MESES[+m.slice(5) - 1];
   h += `<section class="painel" aria-label="Resumo">
@@ -626,11 +631,15 @@ async function renderInicio(){
       <button class="btn small claro" type="button" data-act="${act(() => irTab('guardar'))}">Guardar</button></div></div>`;
   }
   h += `</section>`;
-  h += `<div class="acoestopo"><button class="btn primary" type="button" data-act="${act(abrirVoz)}">${ICON.mic} Falar um lançamento</button>
-    <button class="btn" type="button" data-act="${act(() => novoLanc({}))}">Digitar</button></div>`;
+  h += `<div class="acoestopo"><button class="btn primary" type="button" data-act="${act(abrirVoz)}">${ICON.mic} Falar</button>
+    <button class="btn" type="button" data-act="${act(() => novoLanc({}))}">${ICON.lapis} Digitar</button></div>`;
 
+  const vazio = !S.lancs.some(l => l.data.slice(0, 7) === m);
   const fluxoIni = cartaoFluxo(ctx, m, f, 'gFluxoIni');
-  h += fluxoIni.html;
+  if (vazio) h += `<div class="card"><h2>Seu primeiro lançamento</h2><p class="lbl" style="margin:0 0 6px">Gastou ou recebeu dinheiro? Toque em <b>Falar</b> e diga, do seu jeito:</p>
+    <ul class="exemplos"><li>“Gastei 32 reais no mercado”</li><li>“Recebi 3 mil de salário”</li><li>“Paguei 120 de luz no cartão”</li></ul>
+    <p class="lbl" style="margin:6px 0 0">O app preenche tudo e você só confere. Aqui vai aparecer de onde veio e para onde foi seu dinheiro.</p></div>`;
+  else h += fluxoIni.html;
 
   // fixed bills of the month
   const fixas = S.fixas.filter(x => x.ativa !== false && naCtx(conta(x.conta), ctx));
@@ -688,7 +697,7 @@ async function renderInicio(){
   if (!ult.length) h += `<p class="vazio">Nada lançado ainda.</p>`;
   else h += `<button class="btn full" type="button" data-act="${act(() => irTab('extrato'))}">Ver extrato</button>`;
   $('inicio').innerHTML = h;
-  graficoFluxo($('gFluxoIni'), fluxoIni.od);
+  if (!vazio) graficoFluxo($('gFluxoIni'), fluxoIni.od);
 }
 
 // ---------- tab: Extrato ----------
@@ -732,7 +741,7 @@ let mesG = mesAtual();
 function renderGuardar(){
   const m = mesG, f = fluxo('pessoal', m), r = renda(f), regra = cfg.regra;
   const alvoInv = Math.round(r * regra.investir / 100), falta = Math.max(0, alvoInv - f.investido);
-  let h = `<p class="lbl" style="margin:0 0 8px">Seu dinheiro pessoal. A empresa entra aqui pelo que você retira dela.</p>` + mesNav(m, x => { mesG = x; rerender(); });
+  let h = (temEmpresa() ? `<p class="lbl" style="margin:0 0 8px">Seu dinheiro pessoal. A empresa entra aqui pelo que você retira dela.</p>` : '') + mesNav(m, x => { mesG = x; rerender(); });
 
   h += `<section class="painel"><div class="plbl">Para investir em ${MESES[+m.slice(5) - 1]} (${regra.investir}% da renda)</div>
     <div class="pval num">${fmt(alvoInv)}</div>
@@ -952,6 +961,69 @@ async function pagarTodos(fs, m){
   toast('Folha lançada'); rerender();
 }
 
+
+// ---------- first use: one short setup, then a help page ----------
+function abrirBoasVindas(){
+  const cp = conta('c-pessoal'), cc = conta('c-cartao');
+  abrirForm({ titulo:'Boas-vindas', aviso:'Responda o que souber. Dá para mudar tudo depois em Ajustes.',
+    valores:{ banco:'', saldo:null, dinheiro:null, reserva:null, invest:null, cartao:'sim', fechamento:(cc || {}).fechamento || 25, vencimento:(cc || {}).vencimento || 5, empresa:temEmpresa() && cfg.temEmpresa !== undefined ? 'sim' : 'nao', bancoEmp:'', saldoEmp:null },
+    campos:[
+      { id:'banco', rotulo:'Qual seu banco principal?', tipo:'texto', placeholder:'Ex.: Nubank, Itaú', mostrar: () => !!cp },
+      { id:'saldo', rotulo:'Quanto tem nele hoje?', tipo:'valor', grande:true, mostrar: () => !!cp, ajuda: () => 'Olhe o saldo no app do banco. Pode ser negativo.' },
+      { id:'dinheiro', rotulo:'Dinheiro na carteira', tipo:'valor', bloco:1 },
+      { id:'reserva', rotulo:'Já tem uma reserva para emergências? Quanto?', tipo:'valor', bloco:1, ajuda: () => 'Dinheiro guardado para imprevistos. Deixe vazio se não tem.' },
+      { id:'invest', rotulo:'Outros investimentos hoje', tipo:'valor', bloco:1 },
+      { id:'cartao', rotulo:'Usa cartão de crédito?', tipo:'seg', verRotulo:true, bloco:2, opcoes:[['sim', 'Sim'], ['nao', 'Não']] },
+      { id:'fechamento', rotulo:'Dia em que a fatura fecha', tipo:'inteiro', min:1, max:31, bloco:2, mostrar: v => v.cartao === 'sim', ajuda: () => 'Aparece no app do cartão. Compras depois desse dia vão para a fatura seguinte.' },
+      { id:'vencimento', rotulo:'Dia do vencimento', tipo:'inteiro', min:1, max:31, bloco:2, mostrar: v => v.cartao === 'sim' },
+      { id:'empresa', rotulo:'Tem empresa ou trabalha como PJ?', tipo:'seg', verRotulo:true, bloco:3, opcoes:[['sim', 'Sim'], ['nao', 'Não']],
+        ajuda: v => v.empresa === 'sim' ? 'O app separa o dinheiro pessoal do da empresa e controla salários de funcionários.' : 'Fica tudo mais simples, só com o seu dinheiro.' },
+      { id:'bancoEmp', rotulo:'Banco da empresa', tipo:'texto', bloco:3, placeholder:'Ex.: Inter PJ', mostrar: v => v.empresa === 'sim' },
+      { id:'saldoEmp', rotulo:'Quanto a empresa tem hoje?', tipo:'valor', bloco:3, mostrar: v => v.empresa === 'sim' }
+    ],
+    salvar: async v => {
+      const recs = [], mex = (id, o) => { const c = conta(id); if (c) recs.push(Object.assign({}, c, o)); };
+      mex('c-pessoal', Object.assign({ saldoInicial:v.saldo || 0 }, v.banco && v.banco.trim() ? { nome:v.banco.trim() } : {}));
+      mex('c-dinheiro', { saldoInicial:v.dinheiro || 0 });
+      mex('c-reserva', { saldoInicial:v.reserva || 0 });
+      mex('c-invest', { saldoInicial:v.invest || 0 });
+      mex('c-cartao', v.cartao === 'sim' ? { arquivada:false, fechamento:Math.min(31, Math.max(1, v.fechamento || 25)), vencimento:Math.min(31, Math.max(1, v.vencimento || 5)) } : { arquivada:true });
+      const emp = v.empresa === 'sim';
+      mex('c-empresa', Object.assign({ arquivada:!emp, saldoInicial:emp ? (v.saldoEmp || 0) : 0 }, emp && v.bancoEmp && v.bancoEmp.trim() ? { nome:v.bancoEmp.trim() } : {}));
+      mex('c-reserva-emp', { arquivada:!emp });
+      await gravar('contas', recs);
+      cfg.temEmpresa = emp; cfg.configurado = true; if (!emp) cfg.ctx = 'pessoal';
+      await salvarCfg();
+      depoisDeVoltar = () => perguntar('Pronto! Para lançar um gasto, toque em Falar e diga, por exemplo, “gastei 30 no mercado”. O app preenche e você confere. Dúvidas: Ajustes › Como usar.', [{ rotulo:'Começar', valor:true, tipo:'primary' }]);
+      return true;
+    } });
+}
+async function alternarEmpresa(){
+  const liga = !temEmpresa();
+  const ok = await perguntar(liga ? 'Usar a parte da empresa? Aparece a escolha Pessoal, Empresa e Tudo, e a equipe com salários.' : 'Esconder a parte da empresa? Nada é apagado: as contas da empresa só ficam arquivadas.',
+    [{ rotulo: liga ? 'Usar empresa' : 'Esconder', valor:true, tipo:'primary' }, { rotulo:'Cancelar', valor:false }]);
+  if (!ok) return;
+  const usadas = new Set(S.lancs.flatMap(l => [l.conta, l.destino]));
+  const recs = S.contas.filter(c => c.ctx === 'empresa' && (liga ? c.arquivada && ['c-empresa', 'c-reserva-emp'].includes(c.id) : !c.arquivada && !usadas.has(c.id)))
+    .map(c => Object.assign({}, c, { arquivada:!liga }));
+  if (recs.length) await gravar('contas', recs);
+  cfg.temEmpresa = liga; if (!liga) cfg.ctx = 'pessoal';
+  await salvarCfg(); rerender();
+}
+function renderAjuda(){
+  const itens = [
+    ['Gastou ou recebeu?', 'Toque em Falar e diga do seu jeito: “gastei 45 no mercado com o cartão”. O app preenche e você confere antes de salvar. Prefere escrever? Toque em Digitar.'],
+    ['De onde saiu, para onde foi', 'Todo lançamento diz de qual conta o dinheiro saiu e para onde foi. No Início, o gráfico mostra o mês inteiro assim.'],
+    ['Início', 'Quanto você tem hoje, quanto entrou e saiu no mês, contas a pagar e os últimos lançamentos.'],
+    ['Guardar', 'Quanto investir do que entrou no mês e onde colocar: primeiro a reserva de emergência, depois as metas.'],
+    ['Cartão de crédito', 'Lance a compra no cartão: o app já põe na fatura certa e divide as parcelas. Na hora de pagar, toque no cartão no Início.'],
+    ['Relatórios', 'Gráficos e tabelas do mês: gastos por categoria, entradas e saídas do ano e a evolução do seu patrimônio.'],
+    ['Errou alguma coisa?', 'Toque no lançamento para corrigir ou apagar.'],
+    ['Seus dados', 'Ficam só neste celular. Faça um backup de vez em quando em Ajustes › Cópia de segurança e guarde o arquivo.']
+  ].concat(temEmpresa() ? [['Empresa', 'Use Pessoal, Empresa e Tudo no topo para ver cada dinheiro. Pró-labore é uma transferência da empresa para a conta pessoal. Salários: Ajustes › Equipe e salários.']] : []);
+  $('sub').innerHTML = itens.map(([t, d]) => `<div class="card"><h2>${esc(t)}</h2><p class="lbl" style="margin:0;font-size:16px;color:var(--ink)">${esc(d)}</p></div>`).join('');
+}
+
 // ---------- voice: understand a spoken launch and fill the form ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const NUMS = { zero:0, um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10, onze:11, doze:12, treze:13,
@@ -1125,7 +1197,7 @@ function interpretar(texto){
   }
 
   if (fun && v.tipo === 'despesa' && !v.categoria) v.categoria = 'k-equipe';
-  if (fun && v.tipo === 'despesa' && v.categoria === 'k-equipe') { v.func = fun.id; if (!v.valor) v.valor = fun.salario; }
+  if (fun && v.tipo === 'despesa' && v.categoria === 'k-equipe') { v.func = fun.id; if (!v.valor) v.valor = fun.salario; v.descricao = `Salário: ${fun.nome}`; }
 
   // what is left becomes the description
   if (!v.descricao) {
@@ -1149,7 +1221,7 @@ const usarMicApp = () => !!SR && !(IOS && NA_TELA) && localStorage.getItem('fina
 function abrirVoz(){ abrir('sub', 'Falar um lançamento', renderVoz); }
 function renderVoz(){
   const exemplos = ['Gastei 45 reais no mercado com o cartão', 'Recebi 3 mil de salário', 'Comprei um fone de 900 em 3 vezes no cartão',
-    'Tirei 10 mil da empresa para a conta pessoal', 'Guardei 500 na reserva', 'Paguei 120 de luz ontem'];
+    'Tirei 10 mil da empresa para a conta pessoal', 'Guardei 500 na reserva', 'Paguei 120 de luz ontem'].filter(e => temEmpresa() || !/empresa/.test(e));
   const mic = usarMicApp();
   $('sub').innerHTML = `<div class="micbox"><button class="mic" id="micBtn" type="button" aria-label="${mic ? 'Começar a ouvir' : 'Ditar pelo teclado'}">${ICON.mic}</button>
       <p class="lbl" id="micEstado" role="status">${mic ? 'Toque no microfone e fale' : 'Toque no microfone, depois no microfone do teclado, e fale'}</p></div>
@@ -1310,8 +1382,8 @@ function montarForm(spec){
       const id = 'f_' + c.id, val = v[c.id], req = c.obrigatorio ? ' required' : '';
       let inp;
       if (c.tipo === 'seg') {
-        h += `<div class="campo" data-campo="${c.id}" role="radiogroup" aria-label="${esc(c.rotulo)}"><div class="seg">${c.opcoes.map(o =>
-          `<label><input type="radio" name="${c.id}" value="${o[0]}"${o[0] === val ? ' checked' : ''}><span>${esc(o[1])}</span></label>`).join('')}</div></div>`;
+        h += `<div class="campo" data-campo="${c.id}" role="radiogroup" aria-label="${esc(c.rotulo)}">${c.verRotulo ? `<span>${esc(c.rotulo)}</span>` : ''}<div class="seg">${c.opcoes.map(o =>
+          `<label><input type="radio" name="${c.id}" value="${o[0]}"${o[0] === val ? ' checked' : ''}><span>${esc(o[1])}</span></label>`).join('')}</div><small class="ajuda" id="${id}_aj"></small></div>`;
         continue;
       }
       if (c.tipo === 'nota') inp = `<textarea id="${id}" name="${c.id}">${esc(val)}</textarea>`;
@@ -1354,6 +1426,7 @@ function atualizarForm(){
     }
   }
   v = lerForm();
+  if (FORM.aoMudar && FORM.aoMudar(v, el)) v = lerForm();
   for (const c of FORM.campos) {
     const w = el.querySelector(`[data-campo="${c.id}"]`);
     if (w) w.hidden = c.mostrar ? !c.mostrar(v) : false;
@@ -1370,7 +1443,7 @@ $('formEl').onsubmit = async e => {
     if (w && w.hidden) continue;
     const x = v[c.id];
     const ruim = c.tipo === 'valor' ? (c.obrigatorio && (x == null || isNaN(x) || (c.positivo && x <= 0))) || (x != null && isNaN(x)) : c.obrigatorio && (x == null || String(x).trim() === '');
-    if (ruim) { toast(c.tipo === 'valor' ? `Confira o valor em ${c.rotulo.toLowerCase()}.` : `Preencha ${c.rotulo.toLowerCase()}.`); const f = el.elements[c.id]; if (f && f.focus) f.focus(); return; }
+    if (ruim) { toast(c.faltou ? c.faltou(v) : c.tipo === 'valor' ? `Confira o valor em ${c.rotulo.toLowerCase()}.` : `Preencha ${c.rotulo.toLowerCase()}.`); const f = el.elements[c.id]; if (f && f.focus) f.focus(); return; }
   }
   const msg = await FORM.salvar(v);
   if (msg === false) return;
@@ -1383,8 +1456,9 @@ $('delBtn').onclick = async () => { if (FORM.apagar && await FORM.apagar()) volt
 function opcoesContas(filtro){
   const grupos = [];
   for (const cx of ['pessoal', 'empresa']) {
-    const itens = ativas().filter(c => c.ctx === cx && (!filtro || filtro(c))).map(c => [c.id, c.nome]);
-    if (itens.length) grupos.push({ grupo:ROTULO_CTX[cx], itens });
+    const ordem = { corrente:0, carteira:1, cartao:2, investimento:3 };
+    const itens = ativas().filter(c => c.ctx === cx && (!filtro || filtro(c))).sort((x, y) => (ordem[x.tipo] ?? 9) - (ordem[y.tipo] ?? 9)).map(c => [c.id, c.nome]);
+    if (itens.length) grupos.push({ grupo: temEmpresa() ? ROTULO_CTX[cx] : 'Suas contas', itens });
   }
   return grupos;
 }
@@ -1392,17 +1466,24 @@ function camposLanc(novo){
   const ehCartao = v => (conta(v.conta) || {}).tipo === 'cartao';
   const destCartao = v => v.tipo === 'transferencia' && (conta(v.destino) || {}).tipo === 'cartao';
   return [
-    { id:'tipo', rotulo:'Tipo', tipo:'seg', opcoes:[['despesa', 'Despesa'], ['receita', 'Receita'], ['transferencia', 'Transferência']] },
+    { id:'tipo', rotulo:'O que aconteceu', tipo:'seg', opcoes:[['despesa', 'Gastei'], ['receita', 'Recebi'], ['transferencia', 'Transferi']],
+      ajuda: v => v.tipo === 'transferencia' ? 'Dinheiro que mudou de conta: guardar, pagar a fatura, tirar da empresa.' : '' },
     { id:'valor', rotulo:'Valor', tipo:'valor', obrigatorio:true, positivo:true, grande:true,
       ajuda: v => novo && v.tipo === 'despesa' && ehCartao(v) && v.parcelas > 1 && v.valor > 0 ? `${v.parcelas}× de ${fmt(Math.floor(v.valor / v.parcelas))}` : '' },
-    { id:'descricao', rotulo:'Descrição', tipo:'texto', placeholder:'Ex.: Mercado do mês' },
+    { id:'descricao', rotulo:'Descrição (opcional)', tipo:'texto', placeholder:'Ex.: Mercado do mês' },
     { id:'conta', rotulo:'Conta', tipo:'lista', bloco:1, rotuloDe: v => v.tipo === 'receita' ? 'Entrou em (conta)' : 'Saiu de (conta)',
       opcoes: v => opcoesContas(c => v.tipo !== 'transferencia' || c.tipo !== 'cartao') },
     { id:'destino', rotulo:'Foi para (conta)', tipo:'lista', bloco:1, mostrar: v => v.tipo === 'transferencia',
       opcoes: v => opcoesContas(c => c.id !== v.conta) },
-    { id:'categoria', rotulo:'Categoria', tipo:'lista', bloco:1, mostrar: v => v.tipo !== 'transferencia', rotuloDe: v => v.tipo === 'receita' ? 'Veio de (fonte)' : 'Foi para (categoria)',
-      ajuda: v => descCat(CATS.get(v.categoria)),
-      opcoes: v => { const cx = (conta(v.conta) || {}).ctx; return S.categorias.filter(k => k.tipo === (v.tipo === 'receita' ? 'receita' : 'despesa') && (k.ctx === 'ambos' || k.ctx === cx)).sort((a, b) => a.nome.localeCompare(b.nome)).map(k => [k.id, k.nome]); } },
+    { id:'categoria', rotulo:'Categoria', tipo:'lista', bloco:1, obrigatorio:true, faltou: v => v.tipo === 'receita' ? 'Escolha de onde veio o dinheiro.' : 'Escolha para onde foi o dinheiro.', mostrar: v => v.tipo !== 'transferencia', rotuloDe: v => v.tipo === 'receita' ? 'Veio de (fonte)' : 'Foi para (categoria)',
+      ajuda: v => { const f = funcDaOpcao(v.categoria); return f ? `Salário combinado: ${fmt(f.salario)}.${f.beneficios || encargosDe(f) ? ' Ao salvar, pergunto se lanço também benefícios e encargos.' : ''}` : descCat(CATS.get(v.categoria)); },
+      opcoes: v => {
+        const cx = (conta(v.conta) || {}).ctx;
+        const cats = S.categorias.filter(k => k.tipo === (v.tipo === 'receita' ? 'receita' : 'despesa') && (k.ctx === 'ambos' || k.ctx === cx)).sort((a, b) => a.nome.localeCompare(b.nome)).map(k => [k.id, k.nome]);
+        const eq = v.tipo === 'despesa' && cx === 'empresa' ? equipeAtiva().concat((cfg.equipe || []).filter(f => f.ativo === false && v.categoria === 'f:' + f.id)) : [];
+        const escolha = ['', v.tipo === 'receita' ? 'Escolha de onde veio…' : 'Escolha para onde foi…'];
+        return eq.length ? [escolha, { grupo:'Salário de funcionário', itens:eq.sort((a, b) => a.nome.localeCompare(b.nome)).map(f => ['f:' + f.id, f.nome]) }, { grupo:'Categorias', itens:cats }] : [escolha].concat(cats);
+      } },
     { id:'data', rotulo:'Data', tipo:'data', bloco:1, obrigatorio:true,
       ajuda: v => ehCartao(v) && v.tipo !== 'transferencia' && /^\d{4}-\d{2}-\d{2}$/.test(v.data || '') ? (() => { const c = conta(v.conta), f = faturaDe(c, v.data); return `Entra na fatura de ${nomeMes(f)} (vence ${dataBr(diaNoMes(f, c.vencimento || 10))}).`; })() : '' },
     { id:'parcelas', rotulo:'Parcelas', tipo:'inteiro', min:1, max:48, bloco:1, mostrar: v => novo && v.tipo === 'despesa' && ehCartao(v),
@@ -1412,17 +1493,32 @@ function camposLanc(novo){
     { id:'nota', rotulo:'Nota', tipo:'nota', bloco:2 }
   ];
 }
+const funcDaOpcao = val => typeof val === 'string' && val.startsWith('f:') ? (cfg.equipe || []).find(f => f.id === val.slice(2)) : null;
+function aoMudarLanc(v, el){
+  const f = funcDaOpcao(v.categoria);
+  if (!f) return false;
+  let mudou = false;
+  if (!el.elements.valor.value.trim()) { el.elements.valor.value = valorCampo(f.salario); mudou = true; }
+  const d = el.elements.descricao;
+  if (!d.value.trim() || /^Salário: /.test(d.value)) { if (d.value !== `Salário: ${f.nome}`) { d.value = `Salário: ${f.nome}`; mudou = true; } }
+  return mudou;
+}
 function novoLanc(pre, aviso){
   const v = Object.assign({ tipo:'despesa', valor:null, descricao:'', conta:(contaPadrao(cfg.ctx === 'tudo' ? 'pessoal' : cfg.ctx) || {}).id, data:hoje(), parcelas:1, nota:'' }, pre);
   if (v.tipo === 'transferencia' && v.destino && (conta(v.destino) || {}).tipo === 'cartao' && !v.fatura) v.fatura = faturaAPagar(conta(v.destino));
-  abrirForm({ titulo:'Novo lançamento', valores:v, aviso, campos:camposLanc(true), salvar: v2 => salvarLanc(v2, null) });
+  if (v.func) v.categoria = 'f:' + v.func;
+  abrirForm({ titulo:'Novo lançamento', valores:v, aviso, campos:camposLanc(true), aoMudar:aoMudarLanc, salvar: v2 => salvarLanc(v2, null) });
 }
 function editarLanc(id){
   const l = S.lancs.find(x => x.id === id); if (!l) return;
-  abrirForm({ titulo:'Editar lançamento', valores:Object.assign({}, l), campos:camposLanc(false), salvar: v => salvarLanc(v, l), apagar: () => apagarLanc(l) });
+  const val = Object.assign({}, l); if (l.func && l.categoria === 'k-equipe') val.categoria = 'f:' + l.func;
+  abrirForm({ titulo:'Editar lançamento', valores:val, campos:camposLanc(false), aoMudar:aoMudarLanc, salvar: v => salvarLanc(v, l), apagar: () => apagarLanc(l) });
 }
 async function salvarLanc(v, antigo){
   const c = conta(v.conta);
+  const fun = funcDaOpcao(v.categoria);
+  if (fun) { v.func = fun.id; v.categoria = 'k-equipe'; v.folha = v.folha || (v.data || hoje()).slice(0, 7); if (!v.descricao) v.descricao = `Salário: ${fun.nome}`; }
+  else if (v.categoria !== 'k-equipe') v.func = '';
   if (!c) { toast('Escolha a conta.'); return false; }
   if (v.tipo === 'transferencia') {
     if (!conta(v.destino) || v.destino === v.conta) { toast('Escolha a conta de destino.'); return false; }
@@ -1436,6 +1532,7 @@ async function salvarLanc(v, antigo){
   const base = { id:v.id, tipo:v.tipo, valor:v.valor, descricao:v.descricao.trim(), conta:v.conta, destino:v.destino, categoria:v.categoria,
     data:v.data, fatura:v.fatura, nota:(v.nota || '').trim(), fixa:v.fixa || '', grupo:v.grupo || '', parcela:v.parcela || 0, parcelas:v.parcelas || 1 };
   if (v.func && v.categoria === 'k-equipe') { base.func = v.func; base.folha = v.folha || v.data.slice(0, 7); }
+  else if (antigo && antigo.func) { base.func = ''; base.folha = ''; }
   if (antigo) {
     await gravar('lancs', [Object.assign({}, antigo, base, { alterado:Date.now() })]);
     return 'Salvo';
@@ -1448,6 +1545,13 @@ async function salvarLanc(v, antigo){
       valor: parte + (i === 0 ? sobra : 0), data:addMesData(v.data, i), fatura:addMes(base.fatura, i), descricao:`${base.descricao} (${i + 1}/${n})` }));
   } else recs.push(Object.assign({}, base, { id:novoId(), criado:Date.now(), parcelas:1, parcela:0 }));
   await gravar('lancs', recs);
+  if (fun && c.ctx === 'empresa') {
+    const m = base.folha, ben = fun.beneficios || 0, enc = encargosDe(fun);
+    const ja = S.lancs.some(l => l.func === fun.id && l.folha === m && l.categoria !== 'k-equipe');
+    if ((ben || enc) && !ja && await perguntar(`Lançar também ${[ben ? `benefícios (${fmt(ben)})` : '', enc ? `encargos (${fmt(enc)})` : ''].filter(Boolean).join(' e ')} de ${fun.nome}?`,
+      [{ rotulo:'Sim, lançar', valor:true, tipo:'primary' }, { rotulo:'Só o salário', valor:false }]))
+      await gravar('lancs', lancsFolha(fun, m, 0, ben, enc, v.data, v.conta));
+  }
   // income entering the personal side: suggest saving a share right away
   const entraPessoal = (v.tipo === 'receita' && c.ctx === 'pessoal') || (v.tipo === 'transferencia' && c.ctx !== 'pessoal' && conta(v.destino).ctx === 'pessoal');
   if (entraPessoal && cfg.regra.investir > 0) {
@@ -1504,13 +1608,15 @@ function linhaAjuste(rotulo, sub, fn){
 }
 function renderAjustes(){
   const r = cfg.regra;
-  let h = `<p class="sectionlabel">Dinheiro</p><div class="grupo">
+  let h = `<div class="grupo">${linhaAjuste('Como usar o app', '', () => abrir('sub', 'Como usar', renderAjuda))}</div>
+    <p class="sectionlabel">Dinheiro</p><div class="grupo">
     ${linhaAjuste('Contas e cartões', `${ativas().length}`, () => abrir('sub', 'Contas', renderContas))}
     ${linhaAjuste('Categorias', `${S.categorias.length}`, () => abrir('sub', 'Categorias', renderCategorias))}
     ${linhaAjuste('Orçamento do mês', '', () => abrir('sub', 'Orçamento', renderOrcamento))}
     ${linhaAjuste('Contas fixas', `${S.fixas.length}`, () => abrir('sub', 'Contas fixas', renderFixas))}</div>
     <p class="sectionlabel">Empresa</p><div class="grupo">
-    ${linhaAjuste('Equipe e salários', `${equipeAtiva().length}`, () => abrir('sub', 'Equipe e salários', renderEquipe))}</div>
+    ${linhaAjuste('Tenho empresa', temEmpresa() ? 'Sim' : 'Não', alternarEmpresa)}
+    ${temEmpresa() ? linhaAjuste('Equipe e salários', `${equipeAtiva().length}`, () => abrir('sub', 'Equipe e salários', renderEquipe)) : ''}</div>
     <p class="sectionlabel">Guardar</p><div class="grupo">
     ${linhaAjuste('Divisão da renda', `${r.essencial}/${r.estilo}/${r.investir}`, abrirRegra)}</div>
     <p class="sectionlabel">Cópia de segurança</p><div class="grupo">
@@ -1740,6 +1846,7 @@ function aplicarTema(){
   await carregar();
   await atualizarCategorias();
   irTab('inicio');
+  if (!S.lancs.length && !cfg.configurado && !cfg.boasVindasVista) { cfg.boasVindasVista = true; await salvarCfg(); abrirBoasVindas(); }
   if (!ok) toast('Este navegador não deixa guardar dados. O que você fizer some ao fechar.');
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
